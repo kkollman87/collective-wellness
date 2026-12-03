@@ -2,9 +2,7 @@
 
 > **Track fitness, build mindfulness routines, monitor nutrition and habits, and connect with local wellness communities.**
 
-<!-- Uncomment and add your Vercel URL once deployed -->
-<!-- 🚀 **[View Live Demo](https://your-live-demo-url.vercel.app)** -->
-
+🚀 **[View Live Demo](https://collective-wellness-zeta.vercel.app)**
 ---
 
 ## 🎯 Overview & Problem Statement
