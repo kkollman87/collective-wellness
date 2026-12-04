@@ -1,0 +1,19 @@
+import { notFound } from "next/navigation";
+import Link from "next/link";
+
+const sections: Record<string, { title: string; eyebrow: string; intro: string; detail: string }> = {
+  fitness: { title: "Move with intention.", eyebrow: "FITNESS", intro: "Make movement a steady part of your week.", detail: "Your fitness space is ready for workouts, strength progression, and the little wins that add up." },
+  mindfulness: { title: "Find a little quiet.", eyebrow: "MINDFULNESS", intro: "A moment to pause can change the shape of your day.", detail: "Explore breathwork, meditation, and recovery practices at your own pace." },
+  habits: { title: "Build a rhythm that lasts.", eyebrow: "HABITS", intro: "Small, repeatable actions make room for meaningful change.", detail: "Keep the routines that support your sleep, focus, and everyday wellbeing close at hand." },
+  nutrition: { title: "Feel good about your fuel.", eyebrow: "NUTRITION", intro: "Find a practical approach to nourishment that works for you.", detail: "Use this space to shape meal plans and everyday nutrition goals with flexibility." },
+  community: { title: "Better, together.", eyebrow: "COMMUNITY", intro: "Wellbeing grows when we make room for connection.", detail: "Discover group rhythms, local meetups, and shared milestones with your community." },
+};
+
+export function generateStaticParams() { return Object.keys(sections).map((section) => ({ section })); }
+
+export default async function SectionPage({ params }: PageProps<"/[section]">) {
+  const { section } = await params;
+  const content = sections[section];
+  if (!content) notFound();
+  return <main className="page-shell subpage-shell"><section className="subpage-panel"><p className="eyebrow">{content.eyebrow}</p><h1>{content.title}</h1><p className="hero-copy">{content.intro}</p><div className="subpage-card"><span className="module-tag">A SPACE FOR YOU</span><p>{content.detail}</p></div><Link className="text-link" href="/">← Back to dashboard</Link></section></main>;
+}
