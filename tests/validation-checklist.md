@@ -8,9 +8,9 @@ Use this checklist to update the attached feature spreadsheet. Checked items hav
 - [x] Standalone browser pass (`npx playwright test`): 45 tests passed.
 - [x] `npm run build`: production build and TypeScript completed successfully.
 - [x] `.env.local` is ignored by Git.
-- [ ] Commit verified changes to `main`.
-- [ ] Push to `origin/main` and confirm the Vercel deployment completes.
-- [ ] Smoke test the production site after deployment.
+- [x] Commit verified changes to `main` (`b6493d6`).
+- [x] Push to `origin/main`; the Vercel deployment check succeeded for `b6493d6`.
+- [x] Smoke test the production site after deployment: dashboard, onboarding, settings, mindfulness, community, and auth-me returned expected responses/content.
 
 ## Spreadsheet rows with direct validation evidence
 
