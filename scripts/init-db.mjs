@@ -15,8 +15,12 @@ await sql`CREATE TABLE IF NOT EXISTS users (
 await sql`CREATE TABLE IF NOT EXISTS user_settings (
   user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   notification_method TEXT DEFAULT 'in-app',
+  cycle_start_date DATE,
+  onboarding_profile JSONB,
   updated_at TIMESTAMPTZ DEFAULT NOW()
 )`;
+await sql`ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS cycle_start_date DATE`;
+await sql`ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS onboarding_profile JSONB`;
 await sql`CREATE TABLE IF NOT EXISTS habit_logs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES users(id) ON DELETE CASCADE,

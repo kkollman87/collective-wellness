@@ -1,0 +1,783 @@
+[
+  {
+    "id": "persona_01",
+    "name": "Alex Mercer",
+    "fastingWindow": "16:8",
+    "workoutDays": 4,
+    "targetBodyParts": [
+      "Chest",
+      "Shoulders (Delts)",
+      "Core / Abs"
+    ],
+    "wearable": "Garmin Connect",
+    "meditationAlarm": "07:00",
+    "careerModule": true,
+    "timezone": "America/New_York",
+    "groceryBudget": "Moderate",
+    "groceryStores": [
+      "Trader Joe's",
+      "Costco"
+    ]
+  },
+  {
+    "id": "persona_02",
+    "name": "Brenda Vance",
+    "fastingWindow": "20:4",
+    "workoutDays": 3,
+    "targetBodyParts": [
+      "Glutes",
+      "Legs / Thighs (Quads & Hamstrings)",
+      "Calves"
+    ],
+    "wearable": "Oura Ring",
+    "meditationAlarm": "06:30",
+    "careerModule": false,
+    "timezone": "America/Chicago",
+    "groceryBudget": "Budget",
+    "groceryStores": [
+      "ALDI",
+      "Walmart"
+    ]
+  },
+  {
+    "id": "persona_03",
+    "name": "Carlos Ortiz",
+    "fastingWindow": "Custom",
+    "workoutDays": 5,
+    "targetBodyParts": [
+      "Upper Arms (Biceps/Triceps)",
+      "Lower Arms (Forearms/Grip)",
+      "Chest",
+      "Back (Upper/Lats/Lower)"
+    ],
+    "wearable": "WHOOP",
+    "meditationAlarm": "21:00",
+    "careerModule": true,
+    "timezone": "America/Denver",
+    "groceryBudget": "Premium",
+    "groceryStores": [
+      "Whole Foods",
+      "Local Co-op"
+    ]
+  },
+  {
+    "id": "persona_04",
+    "name": "Dana Kowalski",
+    "fastingWindow": "Standard",
+    "workoutDays": 2,
+    "targetBodyParts": [
+      "Full-Body / Mobility",
+      "Core / Abs"
+    ],
+    "wearable": "Apple Health",
+    "meditationAlarm": "08:15",
+    "careerModule": false,
+    "timezone": "America/Los_Angeles",
+    "groceryBudget": "Moderate",
+    "groceryStores": [
+      "Sprouts",
+      "Safeway"
+    ]
+  },
+  {
+    "id": "persona_05",
+    "name": "Evan Wright",
+    "fastingWindow": "16:8",
+    "workoutDays": 3,
+    "targetBodyParts": [
+      "Back (Upper/Lats/Lower)",
+      "Shoulders (Delts)",
+      "Waist / Love Handles (Obliques)"
+    ],
+    "wearable": "Fitbit",
+    "meditationAlarm": "06:00",
+    "careerModule": true,
+    "timezone": "UTC",
+    "groceryBudget": "Moderate",
+    "groceryStores": [
+      "Tesco",
+      "Sainsbury's"
+    ]
+  },
+  {
+    "id": "persona_06",
+    "name": "Morgan Lee",
+    "fastingWindow": "18:6",
+    "workoutDays": 2,
+    "targetBodyParts": [
+      "Core / Abs"
+    ],
+    "wearable": "Garmin Connect",
+    "meditationAlarm": "07:30",
+    "careerModule": false,
+    "timezone": "America/New_York",
+    "groceryBudget": "Premium",
+    "groceryStores": [
+      "Target",
+      "Kroger"
+    ]
+  },
+  {
+    "id": "persona_07",
+    "name": "Taylor Lee",
+    "fastingWindow": "Custom",
+    "workoutDays": 3,
+    "targetBodyParts": [
+      "Full-Body / Mobility",
+      "Chest"
+    ],
+    "wearable": "Oura Ring",
+    "meditationAlarm": "09:00",
+    "careerModule": true,
+    "timezone": "America/Los_Angeles",
+    "groceryBudget": "Budget",
+    "groceryStores": [
+      "Publix",
+      "Costco"
+    ]
+  },
+  {
+    "id": "persona_08",
+    "name": "Jordan Lee",
+    "fastingWindow": "OMAD",
+    "workoutDays": 4,
+    "targetBodyParts": [
+      "Core / Abs",
+      "Glutes",
+      "Full-Body / Mobility"
+    ],
+    "wearable": "WHOOP",
+    "meditationAlarm": "06:30",
+    "careerModule": false,
+    "timezone": "America/Chicago",
+    "groceryBudget": "Moderate",
+    "groceryStores": [
+      "ALDI",
+      "Walmart"
+    ]
+  },
+  {
+    "id": "persona_09",
+    "name": "Riley Lee",
+    "fastingWindow": "Standard",
+    "workoutDays": 5,
+    "targetBodyParts": [
+      "Full-Body / Mobility",
+      "Chest",
+      "Core / Abs",
+      "Glutes"
+    ],
+    "wearable": "Fitbit",
+    "meditationAlarm": "08:15",
+    "careerModule": true,
+    "timezone": "UTC",
+    "groceryBudget": "Premium",
+    "groceryStores": [
+      "Sprouts",
+      "Safeway"
+    ]
+  },
+  {
+    "id": "persona_10",
+    "name": "Casey Lee",
+    "fastingWindow": "16:8",
+    "workoutDays": 2,
+    "targetBodyParts": [
+      "Core / Abs"
+    ],
+    "wearable": "Apple Health",
+    "meditationAlarm": "07:30",
+    "careerModule": false,
+    "timezone": "America/Denver",
+    "groceryBudget": "Budget",
+    "groceryStores": [
+      "Target",
+      "Kroger"
+    ]
+  },
+  {
+    "id": "persona_11",
+    "name": "Jamie Lee",
+    "fastingWindow": "14:10",
+    "workoutDays": 3,
+    "targetBodyParts": [
+      "Full-Body / Mobility",
+      "Chest"
+    ],
+    "wearable": "Renpho",
+    "meditationAlarm": "09:00",
+    "careerModule": true,
+    "timezone": "America/New_York",
+    "groceryBudget": "Moderate",
+    "groceryStores": [
+      "Publix",
+      "Costco"
+    ]
+  },
+  {
+    "id": "persona_12",
+    "name": "Avery Lee",
+    "fastingWindow": "20:4",
+    "workoutDays": 4,
+    "targetBodyParts": [
+      "Core / Abs",
+      "Glutes",
+      "Full-Body / Mobility"
+    ],
+    "wearable": "Google Fit",
+    "meditationAlarm": "06:30",
+    "careerModule": false,
+    "timezone": "America/Los_Angeles",
+    "groceryBudget": "Premium",
+    "groceryStores": [
+      "ALDI",
+      "Walmart"
+    ]
+  },
+  {
+    "id": "persona_13",
+    "name": "Morgan Rivera",
+    "fastingWindow": "18:6",
+    "workoutDays": 5,
+    "targetBodyParts": [
+      "Full-Body / Mobility",
+      "Chest",
+      "Core / Abs",
+      "Glutes"
+    ],
+    "wearable": "Health Connect",
+    "meditationAlarm": "08:15",
+    "careerModule": true,
+    "timezone": "America/Chicago",
+    "groceryBudget": "Budget",
+    "groceryStores": [
+      "Sprouts",
+      "Safeway"
+    ]
+  },
+  {
+    "id": "persona_14",
+    "name": "Taylor Rivera",
+    "fastingWindow": "Custom",
+    "workoutDays": 2,
+    "targetBodyParts": [
+      "Core / Abs"
+    ],
+    "wearable": "Samsung Health",
+    "meditationAlarm": "07:30",
+    "careerModule": false,
+    "timezone": "UTC",
+    "groceryBudget": "Moderate",
+    "groceryStores": [
+      "Target",
+      "Kroger"
+    ]
+  },
+  {
+    "id": "persona_15",
+    "name": "Jordan Rivera",
+    "fastingWindow": "OMAD",
+    "workoutDays": 3,
+    "targetBodyParts": [
+      "Full-Body / Mobility",
+      "Chest"
+    ],
+    "wearable": "Polar",
+    "meditationAlarm": "09:00",
+    "careerModule": true,
+    "timezone": "America/Denver",
+    "groceryBudget": "Premium",
+    "groceryStores": [
+      "Publix",
+      "Costco"
+    ]
+  },
+  {
+    "id": "persona_16",
+    "name": "Riley Rivera",
+    "fastingWindow": "Standard",
+    "workoutDays": 4,
+    "targetBodyParts": [
+      "Core / Abs",
+      "Glutes",
+      "Full-Body / Mobility"
+    ],
+    "wearable": "Withings",
+    "meditationAlarm": "06:30",
+    "careerModule": false,
+    "timezone": "America/New_York",
+    "groceryBudget": "Budget",
+    "groceryStores": [
+      "ALDI",
+      "Walmart"
+    ]
+  },
+  {
+    "id": "persona_17",
+    "name": "Casey Rivera",
+    "fastingWindow": "16:8",
+    "workoutDays": 5,
+    "targetBodyParts": [
+      "Full-Body / Mobility",
+      "Chest",
+      "Core / Abs",
+      "Glutes"
+    ],
+    "wearable": "Garmin Connect",
+    "meditationAlarm": "08:15",
+    "careerModule": true,
+    "timezone": "America/Los_Angeles",
+    "groceryBudget": "Moderate",
+    "groceryStores": [
+      "Sprouts",
+      "Safeway"
+    ]
+  },
+  {
+    "id": "persona_18",
+    "name": "Jamie Rivera",
+    "fastingWindow": "14:10",
+    "workoutDays": 2,
+    "targetBodyParts": [
+      "Core / Abs"
+    ],
+    "wearable": "Oura Ring",
+    "meditationAlarm": "07:30",
+    "careerModule": false,
+    "timezone": "America/Chicago",
+    "groceryBudget": "Premium",
+    "groceryStores": [
+      "Target",
+      "Kroger"
+    ]
+  },
+  {
+    "id": "persona_19",
+    "name": "Avery Rivera",
+    "fastingWindow": "20:4",
+    "workoutDays": 3,
+    "targetBodyParts": [
+      "Full-Body / Mobility",
+      "Chest"
+    ],
+    "wearable": "WHOOP",
+    "meditationAlarm": "09:00",
+    "careerModule": true,
+    "timezone": "UTC",
+    "groceryBudget": "Budget",
+    "groceryStores": [
+      "Publix",
+      "Costco"
+    ]
+  },
+  {
+    "id": "persona_20",
+    "name": "Morgan Patel",
+    "fastingWindow": "18:6",
+    "workoutDays": 4,
+    "targetBodyParts": [
+      "Core / Abs",
+      "Glutes",
+      "Full-Body / Mobility"
+    ],
+    "wearable": "Fitbit",
+    "meditationAlarm": "06:30",
+    "careerModule": false,
+    "timezone": "America/Denver",
+    "groceryBudget": "Moderate",
+    "groceryStores": [
+      "ALDI",
+      "Walmart"
+    ]
+  },
+  {
+    "id": "persona_21",
+    "name": "Taylor Patel",
+    "fastingWindow": "Custom",
+    "workoutDays": 5,
+    "targetBodyParts": [
+      "Full-Body / Mobility",
+      "Chest",
+      "Core / Abs",
+      "Glutes"
+    ],
+    "wearable": "Apple Health",
+    "meditationAlarm": "08:15",
+    "careerModule": true,
+    "timezone": "America/New_York",
+    "groceryBudget": "Premium",
+    "groceryStores": [
+      "Sprouts",
+      "Safeway"
+    ]
+  },
+  {
+    "id": "persona_22",
+    "name": "Jordan Patel",
+    "fastingWindow": "OMAD",
+    "workoutDays": 2,
+    "targetBodyParts": [
+      "Core / Abs"
+    ],
+    "wearable": "Renpho",
+    "meditationAlarm": "07:30",
+    "careerModule": false,
+    "timezone": "America/Los_Angeles",
+    "groceryBudget": "Budget",
+    "groceryStores": [
+      "Target",
+      "Kroger"
+    ]
+  },
+  {
+    "id": "persona_23",
+    "name": "Riley Patel",
+    "fastingWindow": "Standard",
+    "workoutDays": 3,
+    "targetBodyParts": [
+      "Full-Body / Mobility",
+      "Chest"
+    ],
+    "wearable": "Google Fit",
+    "meditationAlarm": "09:00",
+    "careerModule": true,
+    "timezone": "America/Chicago",
+    "groceryBudget": "Moderate",
+    "groceryStores": [
+      "Publix",
+      "Costco"
+    ]
+  },
+  {
+    "id": "persona_24",
+    "name": "Casey Patel",
+    "fastingWindow": "16:8",
+    "workoutDays": 4,
+    "targetBodyParts": [
+      "Core / Abs",
+      "Glutes",
+      "Full-Body / Mobility"
+    ],
+    "wearable": "Health Connect",
+    "meditationAlarm": "06:30",
+    "careerModule": false,
+    "timezone": "UTC",
+    "groceryBudget": "Premium",
+    "groceryStores": [
+      "ALDI",
+      "Walmart"
+    ]
+  },
+  {
+    "id": "persona_25",
+    "name": "Jamie Patel",
+    "fastingWindow": "14:10",
+    "workoutDays": 5,
+    "targetBodyParts": [
+      "Full-Body / Mobility",
+      "Chest",
+      "Core / Abs",
+      "Glutes"
+    ],
+    "wearable": "Samsung Health",
+    "meditationAlarm": "08:15",
+    "careerModule": true,
+    "timezone": "America/Denver",
+    "groceryBudget": "Budget",
+    "groceryStores": [
+      "Sprouts",
+      "Safeway"
+    ]
+  },
+  {
+    "id": "persona_26",
+    "name": "Avery Patel",
+    "fastingWindow": "20:4",
+    "workoutDays": 2,
+    "targetBodyParts": [
+      "Core / Abs"
+    ],
+    "wearable": "Polar",
+    "meditationAlarm": "07:30",
+    "careerModule": false,
+    "timezone": "America/New_York",
+    "groceryBudget": "Moderate",
+    "groceryStores": [
+      "Target",
+      "Kroger"
+    ]
+  },
+  {
+    "id": "persona_27",
+    "name": "Morgan Brooks",
+    "fastingWindow": "18:6",
+    "workoutDays": 3,
+    "targetBodyParts": [
+      "Full-Body / Mobility",
+      "Chest"
+    ],
+    "wearable": "Withings",
+    "meditationAlarm": "09:00",
+    "careerModule": true,
+    "timezone": "America/Los_Angeles",
+    "groceryBudget": "Premium",
+    "groceryStores": [
+      "Publix",
+      "Costco"
+    ]
+  },
+  {
+    "id": "persona_28",
+    "name": "Taylor Brooks",
+    "fastingWindow": "Custom",
+    "workoutDays": 4,
+    "targetBodyParts": [
+      "Core / Abs",
+      "Glutes",
+      "Full-Body / Mobility"
+    ],
+    "wearable": "Garmin Connect",
+    "meditationAlarm": "06:30",
+    "careerModule": false,
+    "timezone": "America/Chicago",
+    "groceryBudget": "Budget",
+    "groceryStores": [
+      "ALDI",
+      "Walmart"
+    ]
+  },
+  {
+    "id": "persona_29",
+    "name": "Jordan Brooks",
+    "fastingWindow": "OMAD",
+    "workoutDays": 5,
+    "targetBodyParts": [
+      "Full-Body / Mobility",
+      "Chest",
+      "Core / Abs",
+      "Glutes"
+    ],
+    "wearable": "Oura Ring",
+    "meditationAlarm": "08:15",
+    "careerModule": true,
+    "timezone": "UTC",
+    "groceryBudget": "Moderate",
+    "groceryStores": [
+      "Sprouts",
+      "Safeway"
+    ]
+  },
+  {
+    "id": "persona_30",
+    "name": "Riley Brooks",
+    "fastingWindow": "Standard",
+    "workoutDays": 2,
+    "targetBodyParts": [
+      "Core / Abs"
+    ],
+    "wearable": "WHOOP",
+    "meditationAlarm": "07:30",
+    "careerModule": false,
+    "timezone": "America/Denver",
+    "groceryBudget": "Premium",
+    "groceryStores": [
+      "Target",
+      "Kroger"
+    ]
+  },
+  {
+    "id": "persona_31",
+    "name": "Casey Brooks",
+    "fastingWindow": "16:8",
+    "workoutDays": 3,
+    "targetBodyParts": [
+      "Full-Body / Mobility",
+      "Chest"
+    ],
+    "wearable": "Fitbit",
+    "meditationAlarm": "09:00",
+    "careerModule": true,
+    "timezone": "America/New_York",
+    "groceryBudget": "Budget",
+    "groceryStores": [
+      "Publix",
+      "Costco"
+    ]
+  },
+  {
+    "id": "persona_32",
+    "name": "Jamie Brooks",
+    "fastingWindow": "14:10",
+    "workoutDays": 4,
+    "targetBodyParts": [
+      "Core / Abs",
+      "Glutes",
+      "Full-Body / Mobility"
+    ],
+    "wearable": "Apple Health",
+    "meditationAlarm": "06:30",
+    "careerModule": false,
+    "timezone": "America/Los_Angeles",
+    "groceryBudget": "Moderate",
+    "groceryStores": [
+      "ALDI",
+      "Walmart"
+    ]
+  },
+  {
+    "id": "persona_33",
+    "name": "Avery Brooks",
+    "fastingWindow": "20:4",
+    "workoutDays": 5,
+    "targetBodyParts": [
+      "Full-Body / Mobility",
+      "Chest",
+      "Core / Abs",
+      "Glutes"
+    ],
+    "wearable": "Renpho",
+    "meditationAlarm": "08:15",
+    "careerModule": true,
+    "timezone": "America/Chicago",
+    "groceryBudget": "Premium",
+    "groceryStores": [
+      "Sprouts",
+      "Safeway"
+    ]
+  },
+  {
+    "id": "persona_34",
+    "name": "Morgan Nguyen",
+    "fastingWindow": "18:6",
+    "workoutDays": 2,
+    "targetBodyParts": [
+      "Core / Abs"
+    ],
+    "wearable": "Google Fit",
+    "meditationAlarm": "07:30",
+    "careerModule": false,
+    "timezone": "UTC",
+    "groceryBudget": "Budget",
+    "groceryStores": [
+      "Target",
+      "Kroger"
+    ]
+  },
+  {
+    "id": "persona_35",
+    "name": "Taylor Nguyen",
+    "fastingWindow": "Custom",
+    "workoutDays": 3,
+    "targetBodyParts": [
+      "Full-Body / Mobility",
+      "Chest"
+    ],
+    "wearable": "Health Connect",
+    "meditationAlarm": "09:00",
+    "careerModule": true,
+    "timezone": "America/Denver",
+    "groceryBudget": "Moderate",
+    "groceryStores": [
+      "Publix",
+      "Costco"
+    ]
+  },
+  {
+    "id": "persona_36",
+    "name": "Jordan Nguyen",
+    "fastingWindow": "OMAD",
+    "workoutDays": 4,
+    "targetBodyParts": [
+      "Core / Abs",
+      "Glutes",
+      "Full-Body / Mobility"
+    ],
+    "wearable": "Samsung Health",
+    "meditationAlarm": "06:30",
+    "careerModule": false,
+    "timezone": "America/New_York",
+    "groceryBudget": "Premium",
+    "groceryStores": [
+      "ALDI",
+      "Walmart"
+    ]
+  },
+  {
+    "id": "persona_37",
+    "name": "Riley Nguyen",
+    "fastingWindow": "Standard",
+    "workoutDays": 5,
+    "targetBodyParts": [
+      "Full-Body / Mobility",
+      "Chest",
+      "Core / Abs",
+      "Glutes"
+    ],
+    "wearable": "Polar",
+    "meditationAlarm": "08:15",
+    "careerModule": true,
+    "timezone": "America/Los_Angeles",
+    "groceryBudget": "Budget",
+    "groceryStores": [
+      "Sprouts",
+      "Safeway"
+    ]
+  },
+  {
+    "id": "persona_38",
+    "name": "Casey Nguyen",
+    "fastingWindow": "16:8",
+    "workoutDays": 2,
+    "targetBodyParts": [
+      "Core / Abs"
+    ],
+    "wearable": "Withings",
+    "meditationAlarm": "07:30",
+    "careerModule": false,
+    "timezone": "America/Chicago",
+    "groceryBudget": "Moderate",
+    "groceryStores": [
+      "Target",
+      "Kroger"
+    ]
+  },
+  {
+    "id": "persona_39",
+    "name": "Jamie Nguyen",
+    "fastingWindow": "14:10",
+    "workoutDays": 3,
+    "targetBodyParts": [
+      "Full-Body / Mobility",
+      "Chest"
+    ],
+    "wearable": "Garmin Connect",
+    "meditationAlarm": "09:00",
+    "careerModule": true,
+    "timezone": "UTC",
+    "groceryBudget": "Premium",
+    "groceryStores": [
+      "Publix",
+      "Costco"
+    ]
+  },
+  {
+    "id": "persona_40",
+    "name": "Avery Nguyen",
+    "fastingWindow": "20:4",
+    "workoutDays": 4,
+    "targetBodyParts": [
+      "Underarms",
+      "Calves",
+      "Full-Body / Mobility"
+    ],
+    "wearable": "Oura Ring",
+    "meditationAlarm": "06:30",
+    "careerModule": false,
+    "timezone": "America/Denver",
+    "groceryBudget": "Budget",
+    "groceryStores": [
+      "ALDI",
+      "Walmart"
+    ]
+  }
+]

@@ -15,12 +15,13 @@ export default function SignInPage() {
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const creating = mode === "create-account";
 
   function changeMode(nextMode: AuthMode) {
-    setMode(nextMode); setEmail(""); setUsername(""); setPassword(""); setError("");
+    setMode(nextMode); setEmail(""); setUsername(""); setPassword(""); setRememberMe(false); setError("");
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -29,7 +30,7 @@ export default function SignInPage() {
     try {
       if (creating) await createAccount(email, username, password);
       else await signIn(email, password);
-      router.push("/");
+      router.push(creating ? "/onboarding" : "/");
     } catch (reason) {
       setError(reason instanceof AuthError ? reason.message : "We couldn’t complete that request. Please try again.");
     } finally { setBusy(false); }
@@ -49,6 +50,7 @@ export default function SignInPage() {
         <label htmlFor="create-password">Password</label><input id="create-password" name="password" type="password" autoComplete="new-password" placeholder="Create a password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={8} /></>}
       {!creating && <><label htmlFor="sign-in-email">Email address</label><input id="sign-in-email" name="email" type="email" autoComplete="off" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
         <label htmlFor="sign-in-password">Password</label><input id="sign-in-password" name="password" type="password" autoComplete="off" placeholder="Your password" value={password} onChange={(event) => setPassword(event.target.value)} required /></>}
+      {!creating && <label className="remember-option"><input type="checkbox" name="rememberMe" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} /> Remember me on this device</label>}
       <button className="primary-link" type="submit" disabled={busy}>{busy ? "Please wait…" : creating ? "Create account" : "Continue"}<span aria-hidden="true">↗</span></button>
       {error && <p className="auth-message auth-error" role="alert">{error}</p>}
     </form>

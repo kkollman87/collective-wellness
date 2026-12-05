@@ -1,4 +1,5 @@
 import Link from "next/link";
+import TodayWorkoutHub from "./ui/today-workout-hub";
 
 const modules = [
   { title: "Fitness", description: "Build strength with workout logs, progression, and movement circuits.", href: "/fitness", tag: "MOVE" },
@@ -33,6 +34,7 @@ export default function Home() {
           </Link>
         ))}
       </section>
+      <TodayWorkoutHub />
       <section className="closing-note"><span className="note-mark">✳</span><p>Small steps count. Come back to what supports you, one day at a time.</p><Link href="/settings">Make it yours <span aria-hidden="true">→</span></Link></section>
     </main>
   );

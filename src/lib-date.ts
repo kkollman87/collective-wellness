@@ -22,3 +22,16 @@ export function getLocalCalendarDate(now: Date = new Date()): LocalCalendarDate 
 export function getLocalDayName(now: Date = new Date(), locale?: string): string {
   return getLocalCalendarDate(now).date.toLocaleDateString(locale, { weekday: "long" });
 }
+
+export function parseLocalDateKey(key: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+  if (!match) return null;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return date.getFullYear() === Number(match[1]) && date.getMonth() === Number(match[2]) - 1 && date.getDate() === Number(match[3]) ? date : null;
+}
+
+export function localDateDifferenceInDays(from: Date, to: Date): number {
+  const fromUtc = Date.UTC(from.getFullYear(), from.getMonth(), from.getDate());
+  const toUtc = Date.UTC(to.getFullYear(), to.getMonth(), to.getDate());
+  return Math.floor((toUtc - fromUtc) / 86_400_000);
+}
