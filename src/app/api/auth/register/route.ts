@@ -1,29 +1,62 @@
 import bcrypt from "bcryptjs";
+import { extractPgCode, handleApiError, NO_STORE_HEADERS, parseJsonObject } from "../../../../lib/api-error";
 import { sql } from "../../../../lib/db";
 import { setSessionCookie } from "../../../../lib/session";
 
-
 export async function POST(request: Request) {
-  let body: { email?: unknown; password?: unknown; displayName?: unknown };
-  try { body = await request.json(); } catch { return Response.json({ error: "Invalid request body." }, { status: 400 }); }
+  const parsed = await parseJsonObject(request);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.body;
+
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
-  const displayName = typeof body.displayName === "string" ? body.displayName.trim() : "";
+  const username =
+    typeof body.username === "string"
+      ? body.username.trim()
+      : typeof body.displayName === "string"
+        ? body.displayName.trim()
+        : "";
   const password = typeof body.password === "string" ? body.password : "";
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8 || displayName.length < 1 || displayName.length > 100) {
-    return Response.json({ error: "Enter a valid email, display name, and password of at least 8 characters." }, { status: 400 });
+
+  if (
+    email.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+    password.length < 8 ||
+    password.length > 256 ||
+    username.length < 1 ||
+    username.length > 32 ||
+    !/^[\p{L}\p{N}_.-]+$/u.test(username)
+  ) {
+    return Response.json(
+      { error: "Enter a valid email, username, and password of at least 8 characters." },
+      { status: 400, headers: NO_STORE_HEADERS },
+    );
   }
-  const passwordHash = await bcrypt.hash(password, 12);
+
   try {
-    const rows = await sql`INSERT INTO users (email, display_name, password_hash) VALUES (${email}, ${displayName}, ${passwordHash}) RETURNING id, email, display_name`;
-    const user = rows[0] as { id: string; email: string; display_name: string };
+    const passwordHash = await bcrypt.hash(password, 12);
+    const rows = await sql`INSERT INTO users (email, username, display_name, password_hash)
+      VALUES (${email}, ${username}, ${username}, ${passwordHash})
+      RETURNING id, email, display_name, username`;
+    const user = rows[0] as { id: string; email: string; display_name: string; username: string } | undefined;
+    if (!user) {
+      return Response.json(
+        { error: "Unable to create the account right now." },
+        { status: 503, headers: { ...NO_STORE_HEADERS, "Retry-After": "2" } },
+      );
+    }
     await sql`INSERT INTO user_settings (user_id) VALUES (${user.id}) ON CONFLICT (user_id) DO NOTHING`;
     await setSessionCookie(user.id);
-    return Response.json({ id: user.id, email: user.email, displayName: user.display_name }, { status: 201 });
+    return Response.json(
+      { id: user.id, email: user.email, displayName: user.display_name, username: user.username },
+      { status: 201, headers: NO_STORE_HEADERS },
+    );
   } catch (error) {
-    if (typeof error === "object" && error !== null && "code" in error && error.code === "23505") {
-      return Response.json({ error: "An account with this email already exists. Sign in instead." }, { status: 409 });
+    if (extractPgCode(error) === "23505") {
+      return Response.json(
+        { error: "That email or username is already in use. Sign in instead." },
+        { status: 409, headers: NO_STORE_HEADERS },
+      );
     }
-    console.error("Registration failed.");
-    return Response.json({ error: "Unable to create the account right now." }, { status: 500 });
+    return handleApiError(error, "auth/register", "Unable to create the account right now.");
   }
 }

@@ -1,5 +1,6 @@
 export const ONBOARDING_PROFILE_KEY = "collective-wellness:onboarding-profile";
 export const FASTING_WINDOWS = ["Standard", "12:12", "14:10", "16:8", "18:6", "20:4", "OMAD", "Custom"] as const;
+export const WORKOUT_DAY_OPTIONS = [2, 3, 4, 5] as const;
 
 export const TARGET_ZONES = [
   "Upper arms", "Lower arms", "Chest", "Back", "Shoulders", "Core",
@@ -12,7 +13,61 @@ export const HARDWARE_OPTIONS = [
   "Google Fit", "Health Connect", "Samsung Health", "Polar", "Withings", "Strava",
 ] as const;
 
-export type OnboardingProfile = { workoutDays: number; targetZones: string[]; hardware: string[]; fastingWindow: string };
+export const GROCERY_BUDGETS = ["Budget", "Moderate", "Premium"] as const;
+export type GroceryBudget = (typeof GROCERY_BUDGETS)[number];
+
+export const GROCERY_STORE_OPTIONS = [
+  "Trader Joe's", "Costco", "ALDI", "Walmart", "Whole Foods", "Local Co-op",
+  "Sprouts", "Safeway", "Tesco", "Sainsbury's", "Target", "Kroger", "Publix",
+] as const;
+
+export const TIMEZONE_OPTIONS = [
+  "America/New_York",
+  "America/Chicago",
+  "America/Denver",
+  "America/Los_Angeles",
+  "UTC",
+] as const;
+
+export const HABIT_BASELINE_KEYS = ["meditation", "hydration", "sleep", "movement", "fasting"] as const;
+export type HabitBaselineKey = (typeof HABIT_BASELINE_KEYS)[number];
+
+export const HABIT_BASELINE_LABELS: Record<HabitBaselineKey, string> = {
+  meditation: "Daily meditation",
+  hydration: "Hydration baseline",
+  sleep: "Sleep wind-down",
+  movement: "Scheduled movement",
+  fasting: "Intermittent fasting habit",
+};
+
+export const DEFAULT_MEDITATION_ALARM = "07:00";
+export const DEFAULT_TIMEZONE = "UTC";
+export const DEFAULT_DAILY_HABITS: HabitBaselineKey[] = ["meditation", "hydration", "sleep"];
+
+export type HabitBaselines = {
+  meditationAlarm: string;
+  careerModule: boolean;
+  timezone: string;
+  dailyHabits: HabitBaselineKey[];
+};
+
+export type OnboardingProfile = {
+  workoutDays: number;
+  targetZones: string[];
+  hardware: string[];
+  fastingWindow: string;
+  groceryBudget: GroceryBudget;
+  groceryStores: string[];
+  habitBaselines: HabitBaselines;
+};
+
+export type OnboardingProfileInput = Partial<Omit<OnboardingProfile, "habitBaselines">> & {
+  habitBaselines?: Partial<HabitBaselines> | null;
+  meditationAlarm?: string;
+  careerModule?: boolean;
+  timezone?: string;
+};
+
 export type Persona = {
   id: string;
   name: string;
@@ -40,6 +95,83 @@ const hardwareAliases: Record<string, (typeof HARDWARE_OPTIONS)[number]> = {
   polar: "Polar", withings: "Withings", strava: "Strava",
 };
 
+const budgetAliases: Record<string, GroceryBudget> = {
+  budget: "Budget",
+  moderate: "Moderate",
+  premium: "Premium",
+};
+
+const storeAliases: Record<string, (typeof GROCERY_STORE_OPTIONS)[number]> = Object.fromEntries(
+  GROCERY_STORE_OPTIONS.map((store) => [store.toLowerCase(), store]),
+);
+
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export function isValidMeditationAlarm(value: unknown): value is string {
+  return typeof value === "string" && TIME_PATTERN.test(value.trim());
+}
+
+export function normalizeMeditationAlarm(value: unknown): string {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (TIME_PATTERN.test(trimmed)) return trimmed;
+  }
+  return DEFAULT_MEDITATION_ALARM;
+}
+
+export function isValidTimezone(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: trimmed });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeTimezone(value: unknown): string {
+  if (isValidTimezone(value)) return value.trim();
+  return DEFAULT_TIMEZONE;
+}
+
+export function normalizeGroceryBudget(value: unknown): GroceryBudget {
+  if (typeof value === "string") {
+    const canonical = budgetAliases[value.trim().toLowerCase()];
+    if (canonical) return canonical;
+  }
+  return "Moderate";
+}
+
+export function normalizeGroceryStores(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim().slice(0, 60);
+    if (!trimmed) continue;
+    const lower = trimmed.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    result.push(storeAliases[lower] ?? trimmed);
+    if (result.length >= 16) break;
+  }
+  return result;
+}
+
+export function normalizeDailyHabits(value: unknown, fallback: HabitBaselineKey[] = DEFAULT_DAILY_HABITS): HabitBaselineKey[] {
+  if (!Array.isArray(value)) return [...fallback];
+  const allowed = new Set<string>(HABIT_BASELINE_KEYS);
+  const seen = new Set<HabitBaselineKey>();
+  for (const item of value) {
+    const normalized = String(item).trim().toLowerCase();
+    if (allowed.has(normalized)) seen.add(normalized as HabitBaselineKey);
+  }
+  return [...seen];
+}
+
 export function normalizeTargetZone(value: string): string | null {
   const normalized = value.toLowerCase().trim().replace(/\s*\([^)]*\)/g, "").replace(/\s+/g, " ");
   const candidate = zoneAliases[normalized] || zoneAliases[normalized.replace(/\s*\/\s*abs\)?$/, "")];
@@ -59,42 +191,162 @@ export function normalizeHardware(value: string): string | null {
   return hardwareAliases[value.trim().toLowerCase()] || null;
 }
 
-export function normalizeOnboardingProfile(value: Partial<OnboardingProfile> | null | undefined): OnboardingProfile {
-  const workoutDays = [2, 3, 4, 5].includes(Number(value?.workoutDays)) ? Number(value?.workoutDays) : 3;
+export function normalizeHabitBaselines(
+  value: Partial<HabitBaselines> | null | undefined,
+  legacy?: { meditationAlarm?: unknown; careerModule?: unknown; timezone?: unknown },
+): HabitBaselines {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const meditationAlarm = normalizeMeditationAlarm(source.meditationAlarm ?? legacy?.meditationAlarm);
+  const careerModule = typeof source.careerModule === "boolean"
+    ? source.careerModule
+    : typeof legacy?.careerModule === "boolean"
+      ? legacy.careerModule
+      : false;
+  const timezone = normalizeTimezone(source.timezone ?? legacy?.timezone);
+  const dailyHabits = normalizeDailyHabits(source.dailyHabits);
+  return { meditationAlarm, careerModule, timezone, dailyHabits };
+}
+
+export function normalizeOnboardingProfile(value: OnboardingProfileInput | null | undefined): OnboardingProfile {
+  const workoutDays = WORKOUT_DAY_OPTIONS.includes(Number(value?.workoutDays) as (typeof WORKOUT_DAY_OPTIONS)[number])
+    ? Number(value?.workoutDays)
+    : 3;
   const targetZones = [...new Set((Array.isArray(value?.targetZones) ? value.targetZones : [])
-    .map((zone) => normalizeTargetZone(String(zone))).filter((zone): zone is string => Boolean(zone)))];
+    .map((zone) => normalizeTargetZone(String(zone)))
+    .filter((zone): zone is string => Boolean(zone)))];
   const hardware = [...new Set((Array.isArray(value?.hardware) ? value.hardware : [])
-    .map((device) => normalizeHardware(String(device))).filter((device): device is string => Boolean(device)))];
-  const fastingWindow = FASTING_WINDOWS.includes(value?.fastingWindow as (typeof FASTING_WINDOWS)[number]) ? value!.fastingWindow! : "Standard";
-  return { workoutDays, targetZones, hardware, fastingWindow };
+    .map((device) => normalizeHardware(String(device)))
+    .filter((device): device is string => Boolean(device)))];
+  const fastingWindow = FASTING_WINDOWS.includes(value?.fastingWindow as (typeof FASTING_WINDOWS)[number])
+    ? value!.fastingWindow!
+    : "Standard";
+  const groceryBudget = normalizeGroceryBudget(value?.groceryBudget);
+  const groceryStores = normalizeGroceryStores(value?.groceryStores);
+  const habitBaselines = normalizeHabitBaselines(value?.habitBaselines, {
+    meditationAlarm: value?.meditationAlarm,
+    careerModule: value?.careerModule,
+    timezone: value?.timezone,
+  });
+  return { workoutDays, targetZones, hardware, fastingWindow, groceryBudget, groceryStores, habitBaselines };
+}
+
+export function validateOnboardingProfileInput(
+  value: unknown,
+): { ok: true; profile: OnboardingProfile } | { ok: false; error: string } {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return { ok: false, error: "Invalid onboarding profile." };
+  }
+  const raw = value as Record<string, unknown>;
+
+  if (raw.workoutDays !== undefined) {
+    const parsedDays = Number(raw.workoutDays);
+    if (!Number.isInteger(parsedDays) || !WORKOUT_DAY_OPTIONS.includes(parsedDays as (typeof WORKOUT_DAY_OPTIONS)[number])) {
+      return { ok: false, error: "Workout days must be 2, 3, 4, or 5." };
+    }
+  }
+  if (raw.fastingWindow !== undefined) {
+    if (typeof raw.fastingWindow !== "string" || !FASTING_WINDOWS.includes(raw.fastingWindow as (typeof FASTING_WINDOWS)[number])) {
+      return { ok: false, error: "Invalid fasting window." };
+    }
+  }
+  if (raw.targetZones !== undefined) {
+    if (!Array.isArray(raw.targetZones) || raw.targetZones.length > 24 || raw.targetZones.some((item) => typeof item !== "string")) {
+      return { ok: false, error: "Invalid target zones." };
+    }
+  }
+  if (raw.hardware !== undefined) {
+    if (!Array.isArray(raw.hardware) || raw.hardware.length > 24 || raw.hardware.some((item) => typeof item !== "string")) {
+      return { ok: false, error: "Invalid hardware selections." };
+    }
+  }
+  if (raw.groceryBudget !== undefined) {
+    if (typeof raw.groceryBudget !== "string" || !(raw.groceryBudget.trim().toLowerCase() in budgetAliases)) {
+      return { ok: false, error: "Invalid grocery budget." };
+    }
+  }
+  if (raw.groceryStores !== undefined) {
+    if (!Array.isArray(raw.groceryStores) || raw.groceryStores.length > 16 || raw.groceryStores.some((item) => typeof item !== "string")) {
+      return { ok: false, error: "Invalid grocery stores." };
+    }
+  }
+  if (raw.habitBaselines !== undefined && raw.habitBaselines !== null) {
+    if (typeof raw.habitBaselines !== "object" || Array.isArray(raw.habitBaselines)) {
+      return { ok: false, error: "Invalid habit baselines." };
+    }
+    const habits = raw.habitBaselines as Record<string, unknown>;
+    if (habits.meditationAlarm !== undefined && !isValidMeditationAlarm(habits.meditationAlarm)) {
+      return { ok: false, error: "Invalid meditation reminder time." };
+    }
+    if (habits.timezone !== undefined && !isValidTimezone(habits.timezone)) {
+      return { ok: false, error: "Invalid timezone." };
+    }
+    if (habits.careerModule !== undefined && typeof habits.careerModule !== "boolean") {
+      return { ok: false, error: "Invalid career module flag." };
+    }
+    if (habits.dailyHabits !== undefined) {
+      if (!Array.isArray(habits.dailyHabits) || habits.dailyHabits.length > HABIT_BASELINE_KEYS.length || habits.dailyHabits.some((item) => typeof item !== "string")) {
+        return { ok: false, error: "Invalid daily habits." };
+      }
+    }
+  }
+  if (raw.meditationAlarm !== undefined && !isValidMeditationAlarm(raw.meditationAlarm)) {
+    return { ok: false, error: "Invalid meditation reminder time." };
+  }
+  if (raw.timezone !== undefined && !isValidTimezone(raw.timezone)) {
+    return { ok: false, error: "Invalid timezone." };
+  }
+  if (raw.careerModule !== undefined && typeof raw.careerModule !== "boolean") {
+    return { ok: false, error: "Invalid career module flag." };
+  }
+
+  return { ok: true, profile: normalizeOnboardingProfile(raw as OnboardingProfileInput) };
 }
 
 export function personaToOnboardingProfile(persona: Persona): OnboardingProfile {
+  const dailyHabits: HabitBaselineKey[] = ["meditation", "hydration", "sleep", "movement"];
+  if (persona.fastingWindow !== "Standard") dailyHabits.push("fasting");
   return normalizeOnboardingProfile({
     workoutDays: persona.workoutDays,
     targetZones: persona.targetBodyParts,
     hardware: [persona.wearable],
     fastingWindow: persona.fastingWindow,
+    groceryBudget: normalizeGroceryBudget(persona.groceryBudget),
+    groceryStores: persona.groceryStores,
+    habitBaselines: {
+      meditationAlarm: persona.meditationAlarm,
+      careerModule: persona.careerModule,
+      timezone: persona.timezone,
+      dailyHabits,
+    },
   });
 }
 
 export function workoutIndicesFor(days: number): number[] {
-  const count = [2, 3, 4, 5].includes(days) ? days : 3;
+  const count = WORKOUT_DAY_OPTIONS.includes(days as (typeof WORKOUT_DAY_OPTIONS)[number]) ? days : 3;
   return Array.from({ length: count }, (_, index) => Math.round(index * 4 / Math.max(1, count - 1)));
 }
 
+export function onboardingProfileStorageKey(scope?: string | null): string {
+  const trimmed = typeof scope === "string" ? scope.trim().toLowerCase() : "";
+  return trimmed ? `${ONBOARDING_PROFILE_KEY}:${trimmed}` : ONBOARDING_PROFILE_KEY;
+}
+
 type ProfileStorage = Pick<Storage, "getItem" | "setItem">;
-export function loadOnboardingProfile(storage: ProfileStorage): OnboardingProfile {
+export function loadOnboardingProfile(storage: ProfileStorage, scope?: string | null): OnboardingProfile {
   try {
-    const value = storage.getItem(ONBOARDING_PROFILE_KEY);
-    return normalizeOnboardingProfile(value ? JSON.parse(value) as Partial<OnboardingProfile> : undefined);
+    const value = storage.getItem(onboardingProfileStorageKey(scope));
+    return normalizeOnboardingProfile(value ? JSON.parse(value) as OnboardingProfileInput : undefined);
   } catch {
     return normalizeOnboardingProfile(undefined);
   }
 }
 
-export function saveOnboardingProfile(profile: OnboardingProfile, storage: ProfileStorage): OnboardingProfile {
+export function saveOnboardingProfile(profile: OnboardingProfileInput, storage: ProfileStorage, scope?: string | null): OnboardingProfile {
   const normalized = normalizeOnboardingProfile(profile);
-  storage.setItem(ONBOARDING_PROFILE_KEY, JSON.stringify(normalized));
+  try {
+    storage.setItem(onboardingProfileStorageKey(scope), JSON.stringify(normalized));
+  } catch {
+    /* ignore storage quota or privacy-mode restrictions */
+  }
   return normalized;
 }

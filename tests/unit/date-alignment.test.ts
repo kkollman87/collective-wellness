@@ -3,7 +3,7 @@ import { getLocalCalendarDate, localDateDifferenceInDays, parseLocalDateKey } fr
 
 describe("local calendar alignment and five-week offsets", () => {
   const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-  test.each(weekdays.map((name, day) => ({ name, day })))("resolves $name at local midnight", ({ name, day }) => {
+  test.each(weekdays.map((name, day) => ({ name, day })))("resolves $name at local midnight", ({ day }) => {
     const value = getLocalCalendarDate(new Date(2026, 11, 6 + day, 18, 47));
     expect(value).toMatchObject({ dayOfWeek: day, mondayFirstDayIndex: (day + 6) % 7, dateKey: `2026-12-${String(6 + day).padStart(2, "0")}` });
   });

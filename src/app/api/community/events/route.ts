@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { NO_STORE_HEADERS } from "../../../../lib/api-error";
 
 export const dynamic = "force-dynamic";
 
@@ -9,8 +10,34 @@ type NormalizedEvent = {
 type Coordinates = { latitude: number; longitude: number };
 type LocalistCalendar = { name: string; url: string; latitude?: number; longitude?: number };
 type JsonRecord = Record<string, unknown>;
+const MAX_COORDINATE_CACHE_ENTRIES = 500;
 const coordinateCache = new Map<string, { value: Coordinates; expiresAt: number }>();
+const inFlightGeocodes = new Map<string, Promise<Coordinates | null>>();
 let previousGeocodeRequestAt = 0;
+
+function safeHostname(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === "https:" ? parsed.hostname : null;
+  } catch {
+    return null;
+  }
+}
+
+function cacheCoordinates(key: string, value: Coordinates) {
+  const now = Date.now();
+  if (coordinateCache.size >= MAX_COORDINATE_CACHE_ENTRIES) {
+    for (const [entryKey, entry] of coordinateCache) {
+      if (entry.expiresAt <= now) coordinateCache.delete(entryKey);
+    }
+    while (coordinateCache.size >= MAX_COORDINATE_CACHE_ENTRIES) {
+      const oldestKey = coordinateCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      coordinateCache.delete(oldestKey);
+    }
+  }
+  coordinateCache.set(key, { value, expiresAt: now + 43200000 });
+}
 
 function record(value: unknown): JsonRecord { return value && typeof value === "object" ? value as JsonRecord : {}; }
 function records(value: unknown): JsonRecord[] { return Array.isArray(value) ? value.map(record) : []; }
@@ -22,21 +49,28 @@ function getLocalistCalendars(): LocalistCalendar[] {
   if (configured) {
     try {
       const parsed: unknown = JSON.parse(configured);
-      if (Array.isArray(parsed)) calendars = parsed.map((item) => {
-        const entry = record(item);
-        const url = string(entry.url);
-        return {
-          name: string(entry.name) || (url ? new URL(url).hostname : "Localist partner"),
-          url,
-          ...(Number.isFinite(Number(entry.latitude)) ? { latitude: Number(entry.latitude) } : {}),
-          ...(Number.isFinite(Number(entry.longitude)) ? { longitude: Number(entry.longitude) } : {}),
-        };
-      }).filter((calendar) => calendar.url.startsWith("https://"));
+      if (Array.isArray(parsed)) {
+        calendars = parsed
+          .map((item) => {
+            const entry = record(item);
+            const url = string(entry.url).trim();
+            const hostname = safeHostname(url);
+            if (!hostname) return null;
+            return {
+              name: string(entry.name) || hostname,
+              url,
+              ...(Number.isFinite(Number(entry.latitude)) ? { latitude: Number(entry.latitude) } : {}),
+              ...(Number.isFinite(Number(entry.longitude)) ? { longitude: Number(entry.longitude) } : {}),
+            };
+          })
+          .filter((calendar): calendar is LocalistCalendar => calendar !== null);
+      }
     } catch { calendars = []; }
   }
-  const legacyUrl = process.env.COMMUNITY_LOCALIST_CALENDAR_URL;
-  if (legacyUrl && !calendars.some((calendar) => calendar.url === legacyUrl)) {
-    calendars.push({ name: process.env.COMMUNITY_LOCALIST_PARTNER_NAME || new URL(legacyUrl).hostname, url: legacyUrl });
+  const legacyUrl = process.env.COMMUNITY_LOCALIST_CALENDAR_URL?.trim();
+  const legacyHost = legacyUrl ? safeHostname(legacyUrl) : null;
+  if (legacyUrl && legacyHost && !calendars.some((calendar) => calendar.url === legacyUrl)) {
+    calendars.push({ name: process.env.COMMUNITY_LOCALIST_PARTNER_NAME || legacyHost, url: legacyUrl });
   }
   return calendars;
 }
@@ -55,21 +89,34 @@ function coordinatesFromLocation(location: string): Coordinates | null {
 async function resolveCoordinates(location: string): Promise<Coordinates | null> {
   const direct = coordinatesFromLocation(location);
   if (direct) return direct;
-  const key = location.toLowerCase(); const cached = coordinateCache.get(key);
+  const key = location.toLowerCase();
+  const cached = coordinateCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
-  try {
-    const wait = Math.max(0, 1000 - (Date.now() - previousGeocodeRequestAt));
-    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
-    previousGeocodeRequestAt = Date.now();
-    const url = new URL(process.env.COMMUNITY_GEOCODER_URL || "https://nominatim.openstreetmap.org/search");
-    url.searchParams.set("q", location); url.searchParams.set("format", "jsonv2"); url.searchParams.set("limit", "1");
-    const response = await fetch(url, { cache: "no-store", headers: { Accept: "application/json", "User-Agent": "CollectiveWellness/1.0 (community event discovery)" } });
-    if (!response.ok) return null;
-    const results = await response.json() as Array<{ lat?: string; lon?: string }>;
-    const latitude = Number(results[0]?.lat); const longitude = Number(results[0]?.lon);
-    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
-    const value = { latitude, longitude }; coordinateCache.set(key, { value, expiresAt: Date.now() + 43200000 }); return value;
-  } catch { return null; }
+  const existingRequest = inFlightGeocodes.get(key);
+  if (existingRequest) return existingRequest;
+
+  const lookup = (async (): Promise<Coordinates | null> => {
+    try {
+      const wait = Math.max(0, 1000 - (Date.now() - previousGeocodeRequestAt));
+      if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+      previousGeocodeRequestAt = Date.now();
+      const url = new URL(process.env.COMMUNITY_GEOCODER_URL || "https://nominatim.openstreetmap.org/search");
+      url.searchParams.set("q", location); url.searchParams.set("format", "jsonv2"); url.searchParams.set("limit", "1");
+      const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8000), headers: { Accept: "application/json", "User-Agent": "CollectiveWellness/1.0 (community event discovery)" } });
+      if (!response.ok) return null;
+      const results = await response.json() as Array<{ lat?: string; lon?: string }>;
+      const latitude = Number(results[0]?.lat); const longitude = Number(results[0]?.lon);
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+      const value = { latitude, longitude };
+      cacheCoordinates(key, value);
+      return value;
+    } catch { return null; } finally {
+      inFlightGeocodes.delete(key);
+    }
+  })();
+
+  inFlightGeocodes.set(key, lookup);
+  return lookup;
 }
 function categoryFor(value: string): string {
   const text = value.toLowerCase();
@@ -126,7 +173,7 @@ async function getPredictHQ(coords: Coordinates, promoter: string): Promise<Norm
   url.searchParams.set("category", "concerts,festivals,performing-arts,community,expos");
   url.searchParams.set("start.gte", new Date().toISOString()); url.searchParams.set("start.lte", new Date(Date.now() + 31 * 86400000).toISOString());
   url.searchParams.set("limit", "100"); url.searchParams.set("sort", "start"); if (promoter) url.searchParams.set("q", promoter);
-  const response = await fetch(url, { cache: "no-store", headers: { Authorization: "Bearer " + process.env.PREDICTHQ_API_KEY, Accept: "application/json" } });
+  const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8000), headers: { Authorization: "Bearer " + process.env.PREDICTHQ_API_KEY, Accept: "application/json" } });
   if (!response.ok) throw new Error("PredictHQ returned " + response.status);
   return records(record(await response.json()).results).map(mapPredictHQ).filter((event) => event.startAt);
 }
@@ -138,7 +185,7 @@ async function getTicketmaster(location: string, coords: Coordinates | null, pro
   else if (/^\d{5}(?:-\d{4})?$/.test(location)) url.searchParams.set("postalCode", location);
   else url.searchParams.set("city", location);
   if (promoter) url.searchParams.set("keyword", promoter);
-  const response = await fetch(url, { cache: "no-store", headers: { Accept: "application/json" } });
+  const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8000), headers: { Accept: "application/json" } });
   if (!response.ok) throw new Error("Ticketmaster returned " + response.status);
   return records(record(record(await response.json())._embedded).events).map(mapTicketmaster).filter((event) => event.startAt);
 }
@@ -148,44 +195,49 @@ async function getLocalist(calendar: LocalistCalendar, coords: Coordinates | nul
   endpoint.searchParams.set("days", "31"); endpoint.searchParams.set("pp", "100");
   if (coords) { endpoint.searchParams.set("near", coords.latitude + "," + coords.longitude); endpoint.searchParams.set("within", "25"); endpoint.searchParams.set("units", "mi"); }
   else endpoint.searchParams.set("search", "community activities classes music events " + location);
-  const response = await fetch(endpoint, { cache: "no-store", headers: { Accept: "application/json" } });
+  const response = await fetch(endpoint, { cache: "no-store", signal: AbortSignal.timeout(8000), headers: { Accept: "application/json" } });
   if (!response.ok) throw new Error("Local partner feed returned " + response.status);
   return records(record(await response.json()).events).map((item) => mapLocalist(item, calendar.name)).filter((event) => event.startAt);
 }
 
 export async function GET(request: NextRequest) {
-  const location = request.nextUrl.searchParams.get("location")?.trim() || "";
-  const promoter = request.nextUrl.searchParams.get("promoter")?.trim() || "";
-  const radius = Math.min(250, Math.max(1, Number(request.nextUrl.searchParams.get("radius") || 50)));
-  if (!location) return Response.json({ events: [], promoters: [], sourceStatus: "location_required" });
-  const calendars = getLocalistCalendars();
-  const activeProviders = [
-    ...(process.env.PREDICTHQ_API_KEY ? ["PredictHQ"] : []),
-    ...(process.env.TICKETMASTER_API_KEY ? ["Ticketmaster"] : []),
-    ...(calendars.length ? ["Local partner"] : []),
-  ];
-  if (!activeProviders.length) return Response.json({ events: [], promoters: [], sourceStatus: "source_not_configured" });
-  const coordinates = (process.env.PREDICTHQ_API_KEY || calendars.length) ? await resolveCoordinates(location) : null;
-  const nearbyCalendars: Array<LocalistCalendar & { distanceMiles: number | null }> = [];
-  for (const calendar of calendars) {
-    if (!coordinates || calendar.latitude === undefined || calendar.longitude === undefined) {
-      nearbyCalendars.push({ ...calendar, distanceMiles: null });
-      continue;
+  try {
+    const location = request.nextUrl.searchParams.get("location")?.trim() || "";
+    const promoter = request.nextUrl.searchParams.get("promoter")?.trim() || "";
+    const rawRadius = Number(request.nextUrl.searchParams.get("radius") || 50);
+    const radius = Number.isFinite(rawRadius) ? Math.min(250, Math.max(1, rawRadius)) : 50;
+    if (!location) return Response.json({ events: [], promoters: [], sourceStatus: "location_required" }, { headers: NO_STORE_HEADERS });
+    const calendars = getLocalistCalendars();
+    const activeProviders = [
+      ...(process.env.PREDICTHQ_API_KEY ? ["PredictHQ"] : []),
+      ...(process.env.TICKETMASTER_API_KEY ? ["Ticketmaster"] : []),
+      ...(calendars.length ? ["Local partner"] : []),
+    ];
+    if (!activeProviders.length) return Response.json({ events: [], promoters: [], sourceStatus: "source_not_configured" }, { headers: NO_STORE_HEADERS });
+    const coordinates = (process.env.PREDICTHQ_API_KEY || calendars.length) ? await resolveCoordinates(location) : null;
+    const nearbyCalendars: Array<LocalistCalendar & { distanceMiles: number | null }> = [];
+    for (const calendar of calendars) {
+      if (!coordinates || calendar.latitude === undefined || calendar.longitude === undefined) {
+        nearbyCalendars.push({ ...calendar, distanceMiles: null });
+        continue;
+      }
+      const distance = distanceMiles(coordinates, { latitude: calendar.latitude, longitude: calendar.longitude });
+      if (distance <= radius) nearbyCalendars.push({ ...calendar, distanceMiles: Math.round(distance * 10) / 10 });
     }
-    const distance = distanceMiles(coordinates, { latitude: calendar.latitude, longitude: calendar.longitude });
-    if (distance <= radius) nearbyCalendars.push({ ...calendar, distanceMiles: Math.round(distance * 10) / 10 });
+    const jobs: Array<{ name: string; request: Promise<NormalizedEvent[]> }> = [];
+    if (process.env.PREDICTHQ_API_KEY) jobs.push({ name: "PredictHQ", request: coordinates ? getPredictHQ(coordinates, promoter) : Promise.reject(new Error("Location could not be resolved to coordinates")) });
+    if (process.env.TICKETMASTER_API_KEY) jobs.push({ name: "Ticketmaster", request: getTicketmaster(location, coordinates, promoter) });
+    for (const calendar of nearbyCalendars) jobs.push({ name: calendar.name, request: getLocalist(calendar, coordinates, location) });
+    const results = await Promise.allSettled(jobs.map((job) => job.request)); const events: NormalizedEvent[] = []; const failedProviders: string[] = [];
+    results.forEach((result, index) => { if (result.status === "fulfilled") events.push(...result.value); else failedProviders.push(jobs[index].name); });
+    const unique = [...new Map(events.map((event) => [event.id, event])).values()].sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
+    const promoterCounts = new Map<string, number>();
+    for (const event of unique) if (event.promoter) promoterCounts.set(event.promoter, (promoterCounts.get(event.promoter) || 0) + 1);
+    const promoters = [...promoterCounts].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name]) => name);
+    const partnerCalendars = nearbyCalendars.map(({ name, url, distanceMiles: distance }) => ({ name, url, distanceMiles: distance }));
+    if (failedProviders.length && !unique.length) return Response.json({ events: [], promoters: [], providers: activeProviders, partnerCalendars, failedProviders, sourceStatus: "source_unavailable" }, { status: 502, headers: NO_STORE_HEADERS });
+    return Response.json({ events: unique, promoters, providers: activeProviders, partnerCalendars, failedProviders, sourceStatus: "connected", refreshedAt: new Date().toISOString() }, { headers: NO_STORE_HEADERS });
+  } catch {
+    return Response.json({ events: [], promoters: [], sourceStatus: "source_unavailable" }, { status: 503, headers: { ...NO_STORE_HEADERS, "Retry-After": "2" } });
   }
-  const jobs: Array<{ name: string; request: Promise<NormalizedEvent[]> }> = [];
-  if (process.env.PREDICTHQ_API_KEY) jobs.push({ name: "PredictHQ", request: coordinates ? getPredictHQ(coordinates, promoter) : Promise.reject(new Error("Location could not be resolved to coordinates")) });
-  if (process.env.TICKETMASTER_API_KEY) jobs.push({ name: "Ticketmaster", request: getTicketmaster(location, coordinates, promoter) });
-  for (const calendar of nearbyCalendars) jobs.push({ name: calendar.name, request: getLocalist(calendar, coordinates, location) });
-  const results = await Promise.allSettled(jobs.map((job) => job.request)); const events: NormalizedEvent[] = []; const failedProviders: string[] = [];
-  results.forEach((result, index) => { if (result.status === "fulfilled") events.push(...result.value); else failedProviders.push(jobs[index].name); });
-  const unique = [...new Map(events.map((event) => [event.id, event])).values()].sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
-  const promoterCounts = new Map<string, number>();
-  for (const event of unique) if (event.promoter) promoterCounts.set(event.promoter, (promoterCounts.get(event.promoter) || 0) + 1);
-  const promoters = [...promoterCounts].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name]) => name);
-  const partnerCalendars = nearbyCalendars.map(({ name, url, distanceMiles: distance }) => ({ name, url, distanceMiles: distance }));
-  if (failedProviders.length && !unique.length) return Response.json({ events: [], promoters: [], providers: activeProviders, partnerCalendars, failedProviders, sourceStatus: "source_unavailable" }, { status: 502 });
-  return Response.json({ events: unique, promoters, providers: activeProviders, partnerCalendars, failedProviders, sourceStatus: "connected", refreshedAt: new Date().toISOString() });
 }

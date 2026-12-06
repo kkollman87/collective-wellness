@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { getLocalCalendarDate } from "../../lib-date";
-import { dailyMeditations } from "../../lib/mindfulness";
+import { dailyMeditations, meditationEmbedUrl, meditationWatchUrl } from "../../lib/mindfulness";
 
 declare global { interface Window { AndroidAlarmManager?: { scheduleDailyAlarm(hour: number, minute: number): void; cancelDailyAlarm?(): void } } }
 
@@ -20,13 +20,22 @@ export default function MindfulnessRecovery() {
   const todayVideos = dateKey ? dailyMeditations(dateKey) : [];
 
   useEffect(() => {
-    const updateDay = () => setDateKey(getLocalCalendarDate().dateKey);
-    updateDay();
-    const dayTimer = window.setInterval(updateDay, 30_000);
-    const clockTimer = window.setInterval(() => setClock(localTimeNow()), 30_000);
-    setClock(localTimeNow());
-    setAlarmTime(window.localStorage.getItem(ALARM_KEY) || "");
-    return () => { window.clearInterval(dayTimer); window.clearInterval(clockTimer); };
+    let active = true;
+    const syncClock = () => {
+      if (!active) return;
+      setDateKey(getLocalCalendarDate().dateKey);
+      setClock(localTimeNow());
+    };
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      syncClock();
+      setAlarmTime(window.localStorage.getItem(ALARM_KEY) || "");
+    });
+    const dayTimer = window.setInterval(syncClock, 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(dayTimer);
+    };
   }, []);
 
   useEffect(() => {
@@ -71,6 +80,6 @@ export default function MindfulnessRecovery() {
     <p className="eyebrow">MINDFULNESS &amp; RECOVERY</p><h1>Make room to reset.</h1><p className="hero-copy">A small daily pause can help you return to the day with more ease.</p>
     <section className="meditation-alarm"><div><p className="eyebrow">DAILY MEDITATION REMINDER</p><h2>Choose your local alarm time</h2><p>We’ll send a browser notification while this app is available and notify the Android alarm bridge when installed.</p></div><label>Reminder time<input type="time" value={alarmTime} onChange={(event) => void saveAlarm(event.target.value)} /><span className="alarm-local-time">Local time now: {clock || "--:--"}</span></label></section>
     {notice && <p className="alarm-notice" role="status">{notice}</p>}
-    <section className="daily-meditations"><div className="meditation-heading"><div><p className="eyebrow">TODAY’S ROTATION · 10 MINUTES EACH</p><h2>{dateKey || "Loading today’s local selections…"}</h2></div><span className="rotation-badge">3 daily picks</span></div><div className="meditation-video-grid">{todayVideos.map((video, index) => <article className="meditation-video" key={video.id}><div className="video-frame"><iframe src={`https://www.youtube-nocookie.com/embed/${video.id}`} title={video.title} loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen /></div><p className="module-tag">PRACTICE {index + 1} · 10 MIN</p><h3>{video.title}</h3><p>{video.channel}</p></article>)}</div></section>
+    <section className="daily-meditations"><div className="meditation-heading"><div><p className="eyebrow">TODAY’S ROTATION · 10 MINUTES EACH</p><h2>{dateKey || "Loading today’s local selections…"}</h2></div><span className="rotation-badge">3 daily picks</span></div><div className="meditation-video-grid">{todayVideos.map((video, index) => <article className="meditation-video" data-testid="meditation-video-card" key={video.id}><div className="video-frame"><iframe data-testid="meditation-video-iframe" src={meditationEmbedUrl(video.id)} title={video.title} loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen /></div><p className="module-tag">PRACTICE {index + 1} · {video.durationMinutes} MIN</p><h3>{video.title}</h3><p>{video.channel} · <a className="meditation-fallback-link" data-testid="meditation-fallback-link" href={meditationWatchUrl(video.id)} target="_blank" rel="noopener noreferrer">Watch on YouTube ↗</a></p></article>)}</div></section>
   </section></main>;
 }

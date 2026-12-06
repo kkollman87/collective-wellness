@@ -1,12 +1,41 @@
-export const MEDITATION_VIDEOS = [
-  { id: "tuPW7oOudVc", title: "10 Minute Guided Meditation for Stress & Anxiety", channel: "Great Meditation" },
-  { id: "xv-ejEOogaA", title: "A 10-Minute Journey to Inner Peace", channel: "Guided Meditation" },
-  { id: "hJDsZAcmesM", title: "Finding Peace Within", channel: "Great Meditation" },
-  { id: "om60E7Rlhks", title: "10 Minute Guided Meditation for Change & Letting Go", channel: "Great Meditation" },
-  { id: "HRBvYbbqlBM", title: "A New You (10 Minute Guided Meditation)", channel: "Great Meditation" },
-  { id: "G00US93ll7M", title: "Become the Observer and Find Inner Peace", channel: "Great Meditation" },
-  { id: "DW8J91qQuuU", title: "You Have So Much to Celebrate", channel: "Great Meditation" },
+export type MeditationVideo = {
+  readonly id: string;
+  readonly title: string;
+  readonly channel: string;
+  readonly durationMinutes: number;
+};
+
+export const MEDITATION_VIDEOS: readonly MeditationVideo[] = [
+  { id: "tuPW7oOudVc", title: "10 Minute Guided Meditation for Stress & Anxiety", channel: "Great Meditation", durationMinutes: 10 },
+  { id: "xv-ejEOogaA", title: "A 10-Minute Journey to Inner Peace", channel: "Guided Meditation", durationMinutes: 10 },
+  { id: "hJDsZAcmesM", title: "Finding Peace Within", channel: "Great Meditation", durationMinutes: 10 },
+  { id: "om60E7Rlhks", title: "10 Minute Guided Meditation for Change & Letting Go", channel: "Great Meditation", durationMinutes: 10 },
+  { id: "HRBvYbbqlBM", title: "A New You (10 Minute Guided Meditation)", channel: "Great Meditation", durationMinutes: 10 },
+  { id: "G00US93ll7M", title: "Become the Observer and Find Inner Peace", channel: "Great Meditation", durationMinutes: 10 },
+  { id: "DW8J91qQuuU", title: "You Have So Much to Celebrate", channel: "Great Meditation", durationMinutes: 10 },
 ] as const;
+
+const YOUTUBE_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
+
+export function isValidYouTubeVideoId(id: string): boolean {
+  return YOUTUBE_ID_PATTERN.test(id.trim());
+}
+
+export function meditationEmbedUrl(videoId: string): string {
+  const clean = videoId.trim();
+  if (!isValidYouTubeVideoId(clean)) {
+    throw new Error(`Invalid YouTube video ID: "${videoId}"`);
+  }
+  return `https://www.youtube-nocookie.com/embed/${clean}?rel=0&modestbranding=1`;
+}
+
+export function meditationWatchUrl(videoId: string): string {
+  const clean = videoId.trim();
+  if (!isValidYouTubeVideoId(clean)) {
+    throw new Error(`Invalid YouTube video ID: "${videoId}"`);
+  }
+  return `https://www.youtube.com/watch?v=${clean}`;
+}
 
 export function dailyMeditations(dateKey: string) {
   let seed = 2166136261;

@@ -1,10 +1,10 @@
 export type AuthUser = { email: string; displayName: string; passwordHash: string };
-export type AuthSession = Pick<AuthUser, "email" | "displayName">;
+export type AuthSession = Pick<AuthUser, "email" | "displayName"> & { id?: string; username?: string };
 
 const USERS_KEY = "collective-wellness:users";
 const SESSION_KEY = "collective-wellness:session";
 
-export type AuthErrorCode = "duplicate-email" | "invalid-credentials" | "invalid-input" | "crypto-unavailable" | "api-unavailable";
+export type AuthErrorCode = "duplicate-email" | "invalid-credentials" | "invalid-input" | "crypto-unavailable" | "api-unavailable" | "totp-required";
 export class AuthError extends Error {
   constructor(public readonly code: AuthErrorCode, message: string) { super(message); this.name = "AuthError"; }
 }
@@ -35,20 +35,21 @@ export async function createAccount(email: string, displayName: string, password
   return session;
 }
 
-export async function signIn(email: string, password: string): Promise<AuthSession> {
+export async function signIn(email: string, password: string, rememberMe = false): Promise<AuthSession> {
   const normalizedEmail = email.trim().toLowerCase();
-  const user = readUsers().find((entry) => entry.email.toLowerCase() === normalizedEmail);
+  const user = readUsers().find((entry) => entry.email.toLowerCase() === normalizedEmail || entry.displayName.toLowerCase() === normalizedEmail);
   if (!user || user.passwordHash !== await hashPassword(password)) throw new AuthError("invalid-credentials", "Email or password is incorrect.");
   const session = { email: user.email, displayName: user.displayName };
-  localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  if (rememberMe) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  else sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
   return session;
 }
 
 export function getStoredSession(): AuthSession | null {
   try {
-    const session = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null") as AuthSession | null;
+    const session = JSON.parse(sessionStorage.getItem(SESSION_KEY) ?? localStorage.getItem(SESSION_KEY) ?? "null") as AuthSession | null;
     return session?.email && session?.displayName ? session : null;
   } catch { return null; }
 }
 
-export function signOut(): void { localStorage.removeItem(SESSION_KEY); }
+export function signOut(): void { localStorage.removeItem(SESSION_KEY); sessionStorage.removeItem(SESSION_KEY); }

@@ -3,25 +3,34 @@ import { expect, test } from "@playwright/test";
 for (let i = 1; i <= 5; i++) {
   test(`sign-in fields start empty and remembered device is unchecked (${i})`, async ({ page }) => {
     await page.route("**/api/auth/me", (route) => route.fulfill({ json: { user: null } }));
+    const authReady = page.waitForResponse((res) => res.url().includes("/api/auth/me") && res.status() === 200);
     await page.goto("/sign-in");
-    const initialState = await page.locator(".sign-in-form input").evaluateAll((inputs) => inputs.every((input) => {
-      const element = input as HTMLInputElement;
-      return element.type === "checkbox" ? !element.checked : element.value === "";
-    }));
-    expect(initialState).toBe(true);
+    await authReady;
+
+    await expect(page.getByLabel("Username or email")).toHaveValue("");
+    await expect(page.getByLabel("Password")).toHaveValue("");
+    await expect(page.getByRole("checkbox", { name: "Remember me on this device" })).not.toBeChecked();
   });
 }
 
 for (let i = 1; i <= 5; i++) {
   test(`create-account fields are blank with safe autocomplete (${i})`, async ({ page }) => {
     await page.route("**/api/auth/me", (route) => route.fulfill({ json: { user: null } }));
+    const authReady = page.waitForResponse((res) => res.url().includes("/api/auth/me") && res.status() === 200);
     await page.goto("/sign-in");
+    await authReady;
+
     await page.getByRole("tab", { name: "Create account" }).click();
-    expect(await page.evaluate(() => ({
-      username: [(document.querySelector("#username") as HTMLInputElement).value, (document.querySelector("#username") as HTMLInputElement).autocomplete],
-      email: [(document.querySelector("#create-email") as HTMLInputElement).value, (document.querySelector("#create-email") as HTMLInputElement).autocomplete],
-      password: [(document.querySelector("#create-password") as HTMLInputElement).value, (document.querySelector("#create-password") as HTMLInputElement).autocomplete],
-    }))).toEqual({ username: ["", "off"], email: ["", "off"], password: ["", "new-password"] });
+    const usernameInput = page.getByLabel("Username");
+    const emailInput = page.getByLabel("Email address");
+    const passwordInput = page.getByLabel("Password");
+
+    await expect(usernameInput).toHaveValue("");
+    await expect(usernameInput).toHaveAttribute("autocomplete", "off");
+    await expect(emailInput).toHaveValue("");
+    await expect(emailInput).toHaveAttribute("autocomplete", "off");
+    await expect(passwordInput).toHaveValue("");
+    await expect(passwordInput).toHaveAttribute("autocomplete", "new-password");
   });
 }
 
@@ -29,27 +38,55 @@ for (let i = 1; i <= 5; i++) {
   test(`create-account request signs in persona ${i}`, async ({ page }) => {
     const email = `regression-${i}@example.test`;
     await page.route("**/api/auth/me", (route) => route.fulfill({ json: { user: null } }));
-    await page.route("**/api/auth/register", (route) => route.fulfill({ headers: { "set-cookie": `cw_session=test-${i}; HttpOnly; Path=/; SameSite=Lax` }, json: { id: `user-${i}`, email, displayName: `Test User ${i}` } }));
+    await page.route("**/api/auth/register", (route) =>
+      route.fulfill({
+        headers: { "set-cookie": `cw_session=test-${i}; HttpOnly; Path=/; SameSite=Lax` },
+        json: { id: `user-${i}`, email, displayName: `Test User ${i}` },
+      }),
+    );
+    await page.route("**/api/settings", (route) =>
+      route.fulfill({ json: { notificationMethod: "in-app", cycleStartDate: null, profileVersion: 0, onboardingProfile: null } }),
+    );
+
+    const authReady = page.waitForResponse((res) => res.url().includes("/api/auth/me"));
     await page.goto("/sign-in");
+    await authReady;
+
     await page.getByRole("tab", { name: "Create account" }).click();
-    await page.locator("#username").fill(`test-user-${i}`);
-    await page.locator("#create-email").fill(email);
-    await page.locator("#create-password").fill("StrongPass123!");
-    await page.getByRole("button", { name: /Create account/ }).click();
-    await page.waitForURL("**/onboarding");
+    await page.getByLabel("Username").fill(`test-user-${i}`);
+    await page.getByLabel("Email address").fill(email);
+    await page.getByLabel("Password").fill("StrongPass123!");
+
+    await Promise.all([
+      page.waitForResponse((res) => res.url().includes("/api/auth/register") && res.request().method() === "POST"),
+      page.getByRole("button", { name: /Create account/ }).click(),
+    ]);
+    await expect(page).toHaveURL(/\/onboarding$/);
+
     const cookie = (await page.context().cookies()).find(({ name }) => name === "cw_session");
-    expect({ url: new URL(page.url()).pathname, cookieHttpOnly: cookie?.httpOnly }).toEqual({ url: "/onboarding", cookieHttpOnly: true });
+    expect({ url: new URL(page.url()).pathname, cookieHttpOnly: cookie?.httpOnly }).toEqual({
+      url: "/onboarding",
+      cookieHttpOnly: true,
+    });
   });
 }
 
 for (let i = 1; i <= 5; i++) {
   test(`wrong password response is shown inline for attempt ${i}`, async ({ page }) => {
     await page.route("**/api/auth/me", (route) => route.fulfill({ json: { user: null } }));
-    await page.route("**/api/auth/login", (route) => route.fulfill({ status: 401, json: { error: "Email or password is incorrect." } }));
+    await page.route("**/api/auth/login", (route) =>
+      route.fulfill({ status: 401, json: { error: "Username/email or password is incorrect." } }),
+    );
+    const authReady = page.waitForResponse((res) => res.url().includes("/api/auth/me"));
     await page.goto("/sign-in");
-    await page.locator("#sign-in-email").fill(`user-${i}@example.test`);
-    await page.locator("#sign-in-password").fill("incorrect");
-    await page.getByRole("button", { name: /Continue/ }).click();
-    await expect(page.locator(".auth-error")).toHaveText("Email or password is incorrect.");
+    await authReady;
+
+    await page.getByLabel("Username or email").fill(`user-${i}@example.test`);
+    await page.getByLabel("Password").fill("incorrect");
+    await Promise.all([
+      page.waitForResponse((res) => res.url().includes("/api/auth/login") && res.status() === 401),
+      page.getByRole("button", { name: /^Sign in/ }).click(),
+    ]);
+    await expect(page.getByRole("main").getByRole("alert")).toHaveText("Username/email or password is incorrect.");
   });
 }

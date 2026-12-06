@@ -1,0 +1,252 @@
+export const NATIVE_APP_SCHEME = "collectivewellness";
+export const NATIVE_LIVE_HOST = "collective-wellness-zeta.vercel.app";
+
+export const ALLOWED_NATIVE_ROUTES = [
+  "/",
+  "/onboarding",
+  "/fitness",
+  "/nutrition",
+  "/habits",
+  "/mindfulness",
+  "/community",
+  "/settings",
+  "/sign-in",
+  "/sign-up",
+] as const;
+
+const ALLOWED_ROUTE_SET = new Set<string>(ALLOWED_NATIVE_ROUTES);
+
+export type AndroidNativeBridgeApi = {
+  flushCookies?: () => void;
+  consumeInitialDeepLink?: () => string;
+  getPlatformInfo?: () => string;
+  openExternalUrl?: (url: string) => void;
+};
+
+export type AndroidAlarmManagerApi = {
+  scheduleDailyAlarm: (hour: number, minute: number) => void;
+  cancelDailyAlarm?: () => void;
+};
+
+export type WebNativeBridgeRuntime = {
+  handleBack: (canGoBack?: boolean) => "handled" | "exit" | "fallback";
+  handleDeepLink: (rawUrl: string) => "handled" | "reload";
+};
+
+export type NativePlatformInfo = {
+  platform: "android" | "web";
+  sdkInt?: number;
+  versionName?: string;
+};
+
+declare global {
+  interface Window {
+    AndroidNativeBridge?: AndroidNativeBridgeApi;
+    AndroidAlarmManager?: AndroidAlarmManagerApi;
+    __CW_NATIVE_BRIDGE__?: WebNativeBridgeRuntime;
+  }
+}
+
+export type BackPressHandler = () => boolean;
+const backHandlers: BackPressHandler[] = [];
+
+export function isAndroidNativeApp(): boolean {
+  return typeof window !== "undefined" && Boolean(window.AndroidNativeBridge || window.AndroidAlarmManager);
+}
+
+export function getNativePlatformInfo(): NativePlatformInfo {
+  if (typeof window === "undefined" || !window.AndroidNativeBridge?.getPlatformInfo) {
+    return { platform: isAndroidNativeApp() ? "android" : "web" };
+  }
+  try {
+    const parsed = JSON.parse(window.AndroidNativeBridge.getPlatformInfo()) as Partial<NativePlatformInfo>;
+    return {
+      platform: parsed.platform === "android" ? "android" : "web",
+      ...(typeof parsed.sdkInt === "number" ? { sdkInt: parsed.sdkInt } : {}),
+      ...(typeof parsed.versionName === "string" ? { versionName: parsed.versionName } : {}),
+    };
+  } catch {
+    return { platform: "android" };
+  }
+}
+
+/**
+ * Parses and validates an incoming Android deep link (`collectivewellness://...`,
+ * `https://collective-wellness-zeta.vercel.app/...`, or an in-app relative path).
+ * Returns a safe relative path (with query/hash preserved) or null if invalid/untrusted.
+ */
+export function parseNativeDeepLink(rawUrl: string | null | undefined): string | null {
+  if (typeof rawUrl !== "string") return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.startsWith("//")) return null;
+
+  let pathname = "";
+  let search = "";
+  let hash = "";
+
+  if (trimmed.startsWith("/")) {
+    try {
+      const parsed = new URL(trimmed, `https://${NATIVE_LIVE_HOST}`);
+      if (parsed.host !== NATIVE_LIVE_HOST) return null;
+      pathname = parsed.pathname;
+      search = parsed.search;
+      hash = parsed.hash;
+    } catch {
+      return null;
+    }
+  } else if (/^collectivewellness:\/\//i.test(trimmed)) {
+    const withoutScheme = trimmed.replace(/^collectivewellness:\/\//i, "");
+    const hashIdx = withoutScheme.indexOf("#");
+    const beforeHash = hashIdx >= 0 ? withoutScheme.slice(0, hashIdx) : withoutScheme;
+    hash = hashIdx >= 0 ? withoutScheme.slice(hashIdx) : "";
+    const queryIdx = beforeHash.indexOf("?");
+    const rawRoute = queryIdx >= 0 ? beforeHash.slice(0, queryIdx) : beforeHash;
+    search = queryIdx >= 0 ? beforeHash.slice(queryIdx) : "";
+    const cleaned = rawRoute.replace(/^\/+/, "");
+    pathname = cleaned ? `/${cleaned}` : "/";
+  } else {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== "https:" || parsed.host.toLowerCase() !== NATIVE_LIVE_HOST) {
+        return null;
+      }
+      pathname = parsed.pathname || "/";
+      search = parsed.search;
+      hash = parsed.hash;
+    } catch {
+      return null;
+    }
+  }
+
+  let normalizedPath = pathname.toLowerCase();
+  while (normalizedPath.length > 1 && normalizedPath.endsWith("/")) {
+    normalizedPath = normalizedPath.slice(0, -1);
+  }
+  if (!ALLOWED_ROUTE_SET.has(normalizedPath)) {
+    return null;
+  }
+
+  return `${normalizedPath}${search}${hash}`;
+}
+
+export function flushNativeSessionCookies(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    if (typeof window.AndroidNativeBridge?.flushCookies === "function") {
+      window.AndroidNativeBridge.flushCookies();
+      return true;
+    }
+  } catch {
+    /* ignore bridge errors */
+  }
+  return false;
+}
+
+export function consumeInitialNativeDeepLink(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.AndroidNativeBridge?.consumeInitialDeepLink?.();
+    return raw ? parseNativeDeepLink(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function openExternalUrl(url: string): boolean {
+  if (typeof window === "undefined") return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+
+  if (typeof window.AndroidNativeBridge?.openExternalUrl === "function") {
+    try {
+      window.AndroidNativeBridge.openExternalUrl(parsed.toString());
+      return true;
+    } catch {
+      /* fall through to browser open */
+    }
+  }
+  window.open(parsed.toString(), "_blank", "noopener,noreferrer");
+  return true;
+}
+
+export function registerNativeBackHandler(handler: BackPressHandler): () => void {
+  backHandlers.push(handler);
+  return () => {
+    const index = backHandlers.lastIndexOf(handler);
+    if (index >= 0) backHandlers.splice(index, 1);
+  };
+}
+
+export function clearNativeBackHandlers(): void {
+  backHandlers.length = 0;
+}
+
+export function dispatchNativeBackPress(options: {
+  currentPath: string;
+  historyLength: number;
+  canGoBack?: boolean;
+  navigateBack: () => void;
+}): "handled" | "exit" {
+  // Run LIFO registered handlers (e.g. closing open drawers/modals) first.
+  for (let index = backHandlers.length - 1; index >= 0; index -= 1) {
+    try {
+      if (backHandlers[index]()) return "handled";
+    } catch {
+      /* ignore faulty handler */
+    }
+  }
+
+  const hasBackHistory = typeof options.canGoBack === "boolean"
+    ? options.canGoBack
+    : options.historyLength > 1;
+
+  if (options.currentPath !== "/" && hasBackHistory) {
+    options.navigateBack();
+    return "handled";
+  }
+
+  return "exit";
+}
+
+export function installNativeBridgeRuntime(callbacks: {
+  getCurrentPath: () => string;
+  onNavigate: (path: string) => void;
+  onBack: () => void;
+}): () => void {
+  if (typeof window === "undefined") return () => undefined;
+
+  const runtime: WebNativeBridgeRuntime = {
+    handleBack: (nativeCanGoBack?: boolean) => {
+      const browserNav = (window as Window & { navigation?: { canGoBack?: boolean } }).navigation;
+      const canGoBack = typeof nativeCanGoBack === "boolean"
+        ? nativeCanGoBack
+        : typeof browserNav?.canGoBack === "boolean"
+          ? browserNav.canGoBack
+          : undefined;
+      return dispatchNativeBackPress({
+        currentPath: callbacks.getCurrentPath(),
+        historyLength: window.history.length,
+        canGoBack,
+        navigateBack: callbacks.onBack,
+      });
+    },
+    handleDeepLink: (rawUrl: string) => {
+      const target = parseNativeDeepLink(rawUrl);
+      if (!target) return "reload";
+      callbacks.onNavigate(target);
+      return "handled";
+    },
+  };
+
+  window.__CW_NATIVE_BRIDGE__ = runtime;
+  return () => {
+    if (window.__CW_NATIVE_BRIDGE__ === runtime) {
+      delete window.__CW_NATIVE_BRIDGE__;
+    }
+  };
+}

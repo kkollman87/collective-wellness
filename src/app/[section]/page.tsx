@@ -2,6 +2,9 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import MindfulnessRecovery from "../ui/mindfulness-recovery";
 import CommunityDiscovery from "../ui/community-discovery";
+import WorkoutPlanner from "../../components/workouts/workout-planner";
+import MealPlanner from "../../components/meals/meal-planner";
+import HabitTracker from "../../components/habits/habit-tracker";
 
 const sections: Record<string, { title: string; eyebrow: string; intro: string; detail: string }> = {
   fitness: { title: "Move with intention.", eyebrow: "FITNESS", intro: "Make movement a steady part of your week.", detail: "Your fitness space is ready for workouts, strength progression, and the little wins that add up." },
@@ -17,6 +20,9 @@ export default async function SectionPage({ params }: PageProps<"/[section]">) {
   const { section } = await params;
   const content = sections[section];
   if (!content) notFound();
+  if (section === "fitness") return <WorkoutPlanner />;
+  if (section === "nutrition") return <MealPlanner />;
+  if (section === "habits") return <HabitTracker />;
   if (section === "mindfulness") return <MindfulnessRecovery />;
   if (section === "community") return <CommunityDiscovery />;
   return <main className="page-shell subpage-shell"><section className="subpage-panel"><p className="eyebrow">{content.eyebrow}</p><h1>{content.title}</h1><p className="hero-copy">{content.intro}</p><div className="subpage-card"><span className="module-tag">A SPACE FOR YOU</span><p>{content.detail}</p></div><Link className="text-link" href="/">← Back to dashboard</Link></section></main>;

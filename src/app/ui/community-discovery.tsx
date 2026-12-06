@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getLocalCalendarDate } from "../../lib-date";
 import { COMMUNITY_CATEGORIES } from "../../lib/mindfulness";
+import EventCalendar from "../../components/events/event-calendar";
 
 const categories = COMMUNITY_CATEGORIES;
 const commonPromoters = ["Live Nation", "AEG Presents", "The Bowery Presents", "Goldenvoice", "Another Planet Entertainment"];
@@ -49,9 +50,15 @@ export default function CommunityDiscovery() {
   }, [location]);
 
   useEffect(() => {
-    const saved = localStorage.getItem(LOCATION_KEY) || "";
-    setLocation(saved); setDraftLocation(saved);
-    if (saved) void refresh(saved);
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      const saved = localStorage.getItem(LOCATION_KEY) || "";
+      setLocation(saved);
+      setDraftLocation(saved);
+      if (saved) void refresh(saved);
+    });
+    return () => { active = false; };
   }, [refresh]);
 
   useEffect(() => {
@@ -113,6 +120,7 @@ export default function CommunityDiscovery() {
 
   return <main className="page-shell subpage-shell"><section className="community-hub">
     <div className="community-hero"><div><p className="eyebrow">CARE COMMUNITY</p><h1>Find your people<br />out in the world.</h1><p>Browse local gatherings, music, culture, and free classes near you.</p></div><span aria-hidden="true">✳</span></div>
+    <EventCalendar />
     <div className="community-tools"><form className="location-form" onSubmit={(event) => { event.preventDefault(); chooseLocation(draftLocation); }}><label htmlFor="community-location">City or ZIP</label><input id="community-location" value={draftLocation} onChange={(event) => setDraftLocation(event.target.value)} placeholder="Enter a city or ZIP" /><button className="primary-link" type="submit" disabled={!draftLocation.trim() || busy}>{busy ? "Searching…" : "Search"}</button></form><button className="location-button" type="button" onClick={useCurrentLocation}>◎ Use my location</button></div>
     <p className="community-status" role="status">{status}</p>
     <section className="community-source-panel" aria-label="Local event sources"><div><p className="eyebrow">LOCAL LIST</p><h2>Gatherings near {location || "you"}</h2><p>Browse nearby listings from connected event feeds and community partners.</p></div><div className="community-source-pills">{(providerNames.length ? providerNames : ["PredictHQ", "Ticketmaster", "Local partner"]).map((provider) => <span className="community-source-pill" key={provider}>{provider}</span>)}</div></section>

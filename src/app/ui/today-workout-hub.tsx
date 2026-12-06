@@ -23,19 +23,45 @@ export default function TodayWorkoutHub() {
   const day = split[today.mondayFirstDayIndex];
 
   useEffect(() => {
-    const refreshToday = () => setToday(getLocalCalendarDate());
-    refreshToday();
+    let active = true;
+    const controller = new AbortController();
+    const refreshToday = () => {
+      if (active) setToday(getLocalCalendarDate());
+    };
     const timer = window.setInterval(refreshToday, 60_000);
-    const localStart = window.localStorage.getItem(CYCLE_KEY) || getLocalCalendarDate().dateKey;
-    setCycleDate(localStart);
-    if (user) {
-      fetch("/api/settings", { credentials: "same-origin", cache: "no-store" })
-        .then((response) => response.ok ? response.json() : null)
-        .then((settings: { cycleStartDate?: string | null } | null) => {
-          if (settings?.cycleStartDate && parseLocalDateKey(settings.cycleStartDate)) setCycleDate(settings.cycleStartDate);
-        }).catch(() => undefined).finally(() => setReady(true));
-    } else setReady(true);
-    return () => window.clearInterval(timer);
+
+    async function hydrate() {
+      const localStart = window.localStorage.getItem(CYCLE_KEY) || getLocalCalendarDate().dateKey;
+      let resolvedStart = localStart;
+      if (user) {
+        try {
+          const response = await fetch("/api/settings", {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal,
+          });
+          if (response.ok) {
+            const settings = await response.json() as { cycleStartDate?: string | null };
+            if (settings?.cycleStartDate && parseLocalDateKey(settings.cycleStartDate)) {
+              resolvedStart = settings.cycleStartDate;
+            }
+          }
+        } catch {
+          /* fall back to local cycle start date */
+        }
+      }
+      if (!active || controller.signal.aborted) return;
+      setToday(getLocalCalendarDate());
+      setCycleDate(resolvedStart);
+      setReady(true);
+    }
+
+    void hydrate();
+    return () => {
+      active = false;
+      controller.abort();
+      window.clearInterval(timer);
+    };
   }, [user]);
 
   function updateCycleDate(value: string) {

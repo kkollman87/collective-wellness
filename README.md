@@ -78,6 +78,10 @@ collective-wellness/
 
 4. Open [http://localhost:3000](http://localhost:3000) in your browser.
 
+### Authentication setup
+
+Copy `.env.example` to `.env.local` and set `DATABASE_URL` and a long random `NEXTAUTH_SECRET`. Run `npm run db:init` to apply the idempotent schema setup. Google sign-in requires a Google OAuth web client with the callback URL `http://localhost:3000/api/auth/google/callback`; set its client ID, secret, and redirect URI in `.env.local`. Add the production callback URL to the Google OAuth client and configure the matching variables in Vercel. Authenticator verification uses time-based codes compatible with Google Authenticator and Microsoft Authenticator.
+
 ---
 
 ## 🗺️ Roadmap

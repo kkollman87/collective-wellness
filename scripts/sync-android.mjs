@@ -7,6 +7,7 @@ const apiDir = path.join(webDir, 'src', 'app', 'api');
 const tempApiDir = path.resolve(webDir, '..', 'api_temp_backup');
 const nextConfigPath = path.join(webDir, 'next.config.ts');
 const nextConfigBackup = path.join(webDir, 'next.config.bak');
+const androidTsConfigPath = path.join(webDir, 'tsconfig.android.json');
 const outDir = path.join(webDir, 'out');
 const androidAssetsDir = path.resolve(
   webDir,
@@ -27,10 +28,15 @@ try {
   if (fs.existsSync(tempApiDir)) fs.rmSync(tempApiDir, { recursive: true, force: true });
   if (fs.existsSync(apiDir)) fs.renameSync(apiDir, tempApiDir);
 
-  console.log('2. Writing temporary static export next.config.ts...');
+  console.log('2. Writing temporary static export next.config.ts and tsconfig.android.json...');
+  fs.writeFileSync(
+    androidTsConfigPath,
+    JSON.stringify({ extends: './tsconfig.json', exclude: ['node_modules', 'tests'] }, null, 2),
+    'utf8'
+  );
   fs.writeFileSync(
     nextConfigPath,
-    'import type { NextConfig } from "next";\n\nconst nextConfig: NextConfig = {\n  output: "export",\n  images: { unoptimized: true },\n};\n\nexport default nextConfig;\n',
+    'import type { NextConfig } from "next";\n\nconst nextConfig: NextConfig = {\n  output: "export",\n  images: { unoptimized: true },\n  typescript: { tsconfigPath: "tsconfig.android.json" },\n};\n\nexport default nextConfig;\n',
     'utf8'
   );
 
@@ -54,5 +60,8 @@ try {
   if (fs.existsSync(nextConfigBackup)) {
     fs.copyFileSync(nextConfigBackup, nextConfigPath);
     fs.rmSync(nextConfigBackup, { force: true });
+  }
+  if (fs.existsSync(androidTsConfigPath)) {
+    fs.rmSync(androidTsConfigPath, { force: true });
   }
 }
