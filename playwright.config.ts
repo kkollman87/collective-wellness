@@ -13,7 +13,7 @@ export default defineConfig({
   timeout: 30000,
   expect: { timeout: 10000 },
   use: {
-    baseURL: "http://localhost:3000",
+    baseURL: "http://127.0.0.1:3000",
     browserName: "chromium",
     launchOptions: executablePath ? { executablePath } : {},
     headless: true,

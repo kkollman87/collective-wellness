@@ -2,12 +2,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
+  ALLOWED_NATIVE_ROUTES,
   clearNativeBackHandlers,
   consumeInitialNativeDeepLink,
   dispatchNativeBackPress,
   flushNativeSessionCookies,
   getNativePlatformInfo,
   installNativeBridgeRuntime,
+  NATIVE_APP_SCHEME,
+  NATIVE_LIVE_HOST,
   parseNativeDeepLink,
   registerNativeBackHandler,
 } from "../../src/lib/native/bridge";
@@ -140,6 +143,22 @@ describe("Android wrapper configuration and web native bridge handlers", () => {
   });
 
   test("verifies Android manifest and MainActivity wire deep links, predictive back, and cookie flushing", () => {
+    // Always verify the web-side native bridge contract (runs in both monorepo and standalone web CI checkouts).
+    expect(NATIVE_APP_SCHEME).toBe("collectivewellness");
+    expect(NATIVE_LIVE_HOST).toBe("collective-wellness-zeta.vercel.app");
+    expect(ALLOWED_NATIVE_ROUTES).toEqual([
+      "/",
+      "/onboarding",
+      "/fitness",
+      "/nutrition",
+      "/habits",
+      "/mindfulness",
+      "/community",
+      "/settings",
+      "/sign-in",
+      "/sign-up",
+    ]);
+
     const androidMainDir = path.resolve(
       process.cwd(),
       "..",
@@ -149,7 +168,12 @@ describe("Android wrapper configuration and web native bridge handlers", () => {
       "src",
       "main",
     );
-    const manifest = fs.readFileSync(path.join(androidMainDir, "AndroidManifest.xml"), "utf8");
+    const manifestPath = path.join(androidMainDir, "AndroidManifest.xml");
+    if (!fs.existsSync(manifestPath)) {
+      // Standalone web repository (e.g. GitHub Actions) does not include the sibling ../android project.
+      return;
+    }
+    const manifest = fs.readFileSync(manifestPath, "utf8");
     const mainActivity = fs.readFileSync(
       path.join(androidMainDir, "java", "com", "collectivewellness", "app", "MainActivity.java"),
       "utf8",
