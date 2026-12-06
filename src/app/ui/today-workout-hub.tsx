@@ -1,26 +1,40 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { getLocalCalendarDate, localDateDifferenceInDays, parseLocalDateKey } from "../../lib-date";
+import { useEffect, useMemo, useState } from "react";
+import FiveWeekTracker from "../../components/workouts/five-week-tracker";
+import {
+  formatLocalDateDisplay,
+  getLocalCalendarDate,
+  loadCycleStartDate,
+  parseLocalDateKey,
+  resolveWeeklySplitSchedule,
+  saveCycleStartDate,
+} from "../../lib-date";
 import { useAuth } from "../../lib/auth-provider";
+import { loadOnboardingProfile, normalizeOnboardingProfile, type OnboardingProfileInput } from "../../lib/onboarding-profile";
 
-const CYCLE_KEY = "collective-wellness:cycle-start-date";
-const split = [
-  { name: "Monday", title: "Push + lower body", focus: "Strength and steady movement" },
-  { name: "Tuesday", title: "Pull + core", focus: "Back, posture, and stability" },
-  { name: "Wednesday", title: "Mobility + recovery", focus: "Restore energy and range of motion" },
-  { name: "Thursday", title: "Strength + conditioning", focus: "Full body, at your own pace" },
-  { name: "Friday", title: "Cardio + core", focus: "Finish the week feeling strong" },
-  { name: "Saturday", title: "Active recovery", focus: "Walk, stretch, or take a rest day" },
-  { name: "Sunday", title: "Rest + reset", focus: "Recover and prepare for the week" },
-];
+const TRAINING_THEMES = [
+  { title: "Upper push & bench strength", focus: "Pressing power, chest, shoulders, and steady movement" },
+  { title: "Lower body & dumbbell power", focus: "Squats, hinge mechanics, glutes, and leg stability" },
+  { title: "Upper pull & core stability", focus: "Back strength, posture, and trunk control" },
+  { title: "Strength & cardio conditioning", focus: "Full-body endurance, Zone 2, and work capacity" },
+  { title: "Posterior chain & mobility flow", focus: "Finish the week balanced, strong, and mobile" },
+] as const;
+
+const RECOVERY_THEMES = {
+  midweek: { title: "Mobility + active recovery", focus: "Restore energy, walk, and open up range of motion" },
+  weekend: { title: "Rest + reset", focus: "Recover deeply and prepare for your next training session" },
+} as const;
 
 export default function TodayWorkoutHub() {
   const { user } = useAuth();
+  const userScope = user?.id ?? user?.email ?? null;
   const [today, setToday] = useState(() => getLocalCalendarDate());
-  const [cycleDate, setCycleDate] = useState("");
+  const [cycleDate, setCycleDate] = useState(() => getLocalCalendarDate().dateKey);
+  const [workoutDays, setWorkoutDays] = useState<number>(3);
   const [ready, setReady] = useState(false);
-  const day = split[today.mondayFirstDayIndex];
+  const [saveStatus, setSaveStatus] = useState("");
+  const [saveWarning, setSaveWarning] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -31,8 +45,12 @@ export default function TodayWorkoutHub() {
     const timer = window.setInterval(refreshToday, 60_000);
 
     async function hydrate() {
-      const localStart = window.localStorage.getItem(CYCLE_KEY) || getLocalCalendarDate().dateKey;
+      const currentLocal = getLocalCalendarDate();
+      const localStart = loadCycleStartDate(window.localStorage, userScope) ?? currentLocal.dateKey;
+      const localProfile = loadOnboardingProfile(window.localStorage, userScope);
       let resolvedStart = localStart;
+      let resolvedWorkoutDays = localProfile.workoutDays;
+
       if (user) {
         try {
           const response = await fetch("/api/settings", {
@@ -41,9 +59,16 @@ export default function TodayWorkoutHub() {
             signal: controller.signal,
           });
           if (response.ok) {
-            const settings = await response.json() as { cycleStartDate?: string | null };
+            const settings = await response.json() as {
+              cycleStartDate?: string | null;
+              onboardingProfile?: OnboardingProfileInput | null;
+            };
             if (settings?.cycleStartDate && parseLocalDateKey(settings.cycleStartDate)) {
               resolvedStart = settings.cycleStartDate;
+              saveCycleStartDate(resolvedStart, window.localStorage, userScope);
+            }
+            if (settings?.onboardingProfile) {
+              resolvedWorkoutDays = normalizeOnboardingProfile(settings.onboardingProfile).workoutDays;
             }
           }
         } catch {
@@ -51,8 +76,9 @@ export default function TodayWorkoutHub() {
         }
       }
       if (!active || controller.signal.aborted) return;
-      setToday(getLocalCalendarDate());
+      setToday(currentLocal);
       setCycleDate(resolvedStart);
+      setWorkoutDays(resolvedWorkoutDays);
       setReady(true);
     }
 
@@ -62,24 +88,102 @@ export default function TodayWorkoutHub() {
       controller.abort();
       window.clearInterval(timer);
     };
-  }, [user]);
+  }, [user, userScope]);
 
-  function updateCycleDate(value: string) {
+  async function updateCycleDate(value: string) {
     if (!parseLocalDateKey(value)) return;
     setCycleDate(value);
-    window.localStorage.setItem(CYCLE_KEY, value);
-    if (user) void fetch("/api/settings", { method: "PATCH", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cycleStartDate: value }) });
+    setSaveWarning(false);
+    saveCycleStartDate(value, window.localStorage, userScope);
+
+    if (!user) {
+      setSaveStatus("Cycle start saved on this device.");
+      return;
+    }
+
+    setSaveStatus("Saving cycle start...");
+    try {
+      const response = await fetch("/api/settings", {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cycleStartDate: value }),
+      });
+      if (!response.ok) {
+        setSaveWarning(true);
+        setSaveStatus("Saved locally. Cloud profile sync failed — try again.");
+        return;
+      }
+      setSaveStatus("Cycle start saved to your profile.");
+    } catch {
+      setSaveWarning(true);
+      setSaveStatus("Saved locally. Cloud profile sync unavailable.");
+    }
   }
 
-  const start = parseLocalDateKey(cycleDate);
-  const elapsed = start ? localDateDifferenceInDays(start, today.date) : 0;
-  const cycleWeek = elapsed < 0 ? 1 : Math.min(5, Math.floor(elapsed / 7) + 1);
-  const cycleDay = elapsed < 0 ? 1 : (elapsed % 7) + 1;
+  const schedule = useMemo(
+    () => resolveWeeklySplitSchedule(workoutDays, today.mondayFirstDayIndex),
+    [workoutDays, today.mondayFirstDayIndex],
+  );
 
-  return <section className="today-workout-hub" aria-label="Today and workout plan">
-    <div className="today-hub-head"><div><p className="eyebrow">TODAY HUB</p><h2>{today.date.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}</h2><p className="hub-intro">Your local day, your pace. Here’s a simple place to begin.</p></div><span className="today-mark" aria-hidden="true">✳</span></div>
-    <div className="today-split-card"><span className="module-tag">{day.name.toUpperCase()} · TODAY’S SPLIT</span><h3>{day.title}</h3><p>{day.focus}</p></div>
-    <div className="workout-week" aria-label="Weekly workout split">{split.map((item, index) => <div key={item.name} className={index === today.mondayFirstDayIndex ? "workout-day current" : "workout-day"} aria-current={index === today.mondayFirstDayIndex ? "date" : undefined}><span>{item.name.slice(0, 3)}</span><small>{index === 5 || index === 6 ? "REST" : `DAY ${index + 1}`}</small></div>)}</div>
-    <div className="cycle-card"><div className="cycle-heading"><div><p className="eyebrow">FIVE-WEEK TRACKER</p><h3>Choose your cycle start</h3></div><label className="cycle-date-label">Week 1 · Day 1<input type="date" value={cycleDate} disabled={!ready} onChange={(event) => updateCycleDate(event.target.value)} /></label></div><p className="cycle-progress">{elapsed < 0 ? "Your cycle starts in the future." : `Week ${cycleWeek} · Day ${cycleDay} of 35`}</p><div className="cycle-milestones">{Array.from({ length: 5 }, (_, index) => <span key={index} className={cycleWeek === index + 1 && elapsed >= 0 ? "milestone active" : "milestone"}>Week {index + 1}</span>)}</div></div>
-  </section>;
+  const todaySlot = schedule.todaySlot;
+  const todayTheme = todaySlot.workoutDayNumber !== null
+    ? TRAINING_THEMES[(todaySlot.workoutDayNumber - 1) % TRAINING_THEMES.length]
+    : todaySlot.mondayFirstIndex >= 5
+      ? RECOVERY_THEMES.weekend
+      : RECOVERY_THEMES.midweek;
+
+  const formattedDate = useMemo(
+    () => formatLocalDateDisplay(today.date, undefined, today.timeZone),
+    [today.date, today.timeZone],
+  );
+
+  return (
+    <section className="today-workout-hub" aria-label="Today and workout plan" data-testid="today-workout-hub">
+      <div className="today-hub-head">
+        <div>
+          <p className="eyebrow">TODAY HUB · {today.timeZone}</p>
+          <h2 data-testid="today-hub-date">{formattedDate}</h2>
+          <p className="hub-intro">Your local day, your pace. Today’s split updates automatically for your timezone.</p>
+        </div>
+        <span className="today-mark" aria-hidden="true">✳</span>
+      </div>
+
+      <div className="today-split-card" data-testid="today-split-card">
+        <span className="module-tag">
+          {todaySlot.weekdayName.toUpperCase()} ·{" "}
+          {todaySlot.workoutDayNumber !== null ? `DAY ${todaySlot.workoutDayNumber} · TODAY’S SPLIT` : "TODAY’S RECOVERY"}
+        </span>
+        <h3>{todayTheme.title}</h3>
+        <p>{todayTheme.focus}</p>
+      </div>
+
+      <div className="workout-week" aria-label="Weekly workout split" data-testid="today-weekly-strip">
+        {schedule.slots.map((slot) => {
+          const isToday = slot.mondayFirstIndex === schedule.todayIndex;
+          return (
+            <div
+              key={slot.weekdayName}
+              className={isToday ? "workout-day current" : "workout-day"}
+              aria-current={isToday ? "date" : undefined}
+              data-testid={`today-week-day-${slot.weekdayName.toLowerCase()}`}
+              data-today={isToday ? "true" : "false"}
+            >
+              <span>{slot.shortName}</span>
+              <small>{slot.workoutDayNumber !== null ? `DAY ${slot.workoutDayNumber}` : "REST"}</small>
+            </div>
+          );
+        })}
+      </div>
+
+      <FiveWeekTracker
+        cycleStartDate={cycleDate}
+        todayDateKey={today.dateKey}
+        ready={ready}
+        statusMessage={saveStatus}
+        statusWarning={saveWarning}
+        onChangeStartDate={(nextDate) => void updateCycleDate(nextDate)}
+      />
+    </section>
+  );
 }
