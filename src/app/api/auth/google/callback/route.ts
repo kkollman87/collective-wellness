@@ -64,12 +64,14 @@ export async function GET(request: Request) {
     const claims = await verifyGoogleIdToken(tokenBody.id_token, oauth.nonce);
     let rows = await sql`SELECT id, email, display_name, totp_secret, totp_enabled FROM users WHERE google_sub = ${claims.sub} OR LOWER(email) = ${claims.email.toLowerCase()} LIMIT 1`;
     let user: DbUser | undefined = rows[0] as DbUser | undefined;
+    let isNewRegistration = false;
     if (oauth.intent === "signup" && user) return returnToSignIn(requestUrl.origin, "google-account-exists", oauth.intent);
     if (!user) {
       const passwordHash = await bcrypt.hash(randomPlaceholder(), 12);
       try {
         rows = await sql`INSERT INTO users (email, display_name, google_sub, password_hash) VALUES (${claims.email.toLowerCase()}, ${claims.name ?? claims.email.split("@")[0]}, ${claims.sub}, ${passwordHash}) RETURNING id, email, display_name, totp_secret, totp_enabled`;
         user = rows[0] as DbUser | undefined;
+        isNewRegistration = Boolean(user);
       } catch (insertError) {
         if (extractPgCode(insertError) === "23505") {
           rows = await sql`SELECT id, email, display_name, totp_secret, totp_enabled FROM users WHERE google_sub = ${claims.sub} OR LOWER(email) = ${claims.email.toLowerCase()} LIMIT 1`;
@@ -88,7 +90,7 @@ export async function GET(request: Request) {
       return NextResponse.redirect(new URL("/sign-in?auth=totp&mode=sign-in", requestUrl.origin));
     }
     await setSessionCookie(user.id, true);
-    return NextResponse.redirect(new URL("/", requestUrl.origin));
+    return NextResponse.redirect(new URL(isNewRegistration ? "/onboarding" : "/", requestUrl.origin));
   } catch (error) {
     console.error("Google sign-in callback failed.", extractPgCode(error) ?? (error instanceof Error ? error.name : "unknown"));
     return returnToSignIn(requestUrl.origin, "google-verification-failed", oauth?.intent ?? "signin");
