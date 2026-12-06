@@ -266,3 +266,87 @@ test("Home Today Hub fits above the fold with workout, interactive habits checkl
   }));
   expect(mobileMetrics.scrollWidth).toBeLessThanOrEqual(mobileMetrics.innerWidth);
 });
+
+test("Movement tab tracks weekly remaining workout types, set/rep checkboxes, instant analytics save, YouTube form links, and toggleable diagrams", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-12-09T12:00:00.000Z") }); // Wednesday
+
+  const postedSessions: Array<{ dayKey: string; completed: boolean }> = [];
+
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({ json: { user: { id: "user-movement-1", email: "jordan@example.test", displayName: "Jordan Lee" } } }),
+  );
+  await page.route("**/api/settings", (route) =>
+    route.fulfill({
+      json: {
+        notificationMethod: "in-app",
+        cycleStartDate: "2026-12-01",
+        profileVersion: 1,
+        onboardingProfile: { workoutDays: 3, targetZones: ["Chest", "Back", "Thighs", "Core"] },
+      },
+    }),
+  );
+  await page.route("**/api/workouts**", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({ status: 404, json: { error: "not found" } });
+      return;
+    }
+    const body = route.request().postDataJSON() as { dayKey: string; completed: boolean };
+    postedSessions.push(body);
+    await route.fulfill({ json: { log: { dayKey: body.dayKey, completed: body.completed } } });
+  });
+
+  const workoutsReady = page.waitForResponse((res) => res.url().includes("/api/workouts") && res.request().method() === "GET");
+  await page.goto("/fitness");
+  await workoutsReady;
+
+  // Weekly progress starts at 0/3 with 3 remaining workout types listed.
+  await expect(page.getByTestId("weekly-completed-count")).toHaveText("0 of 3 workouts completed");
+  await expect(page.getByTestId("weekly-remaining-count")).toHaveText("3 workouts remaining");
+  await expect(page.getByTestId("weekly-remaining-types")).toContainText("Day 1 · Upper Push & Bench Strength");
+  await expect(page.getByTestId("weekly-remaining-types")).toContainText("Day 2 · Lower Body & Dumbbell Power");
+  await expect(page.getByTestId("weekly-remaining-types")).toContainText("Day 3 · Pull, Core & Cardio Conditioning");
+
+  // YouTube how-to video links are present with valid YouTube search URLs.
+  const benchVideoLink = page.getByTestId("exercise-youtube-link-flat-bench-press");
+  await expect(benchVideoLink).toBeVisible();
+  await expect(benchVideoLink).toHaveAttribute("href", /^https:\/\/www\.youtube\.com\/results\?search_query=/);
+
+  // Toggleable form diagram starts hidden, opens on demand, and hides again cleanly.
+  const toggleBtn = page.getByTestId("toggle-diagram-day-1-flat-bench-press");
+  await expect(page.getByTestId("form-diagram-flat-bench-press")).toHaveCount(0);
+  await toggleBtn.click();
+  await expect(page.getByTestId("form-diagram-flat-bench-press")).toBeVisible();
+  await expect(page.getByTestId("form-diagram-flat-bench-press").getByRole("img", { name: /Form diagram for Flat Bench Press/ })).toBeVisible();
+  await toggleBtn.click();
+  await expect(page.getByTestId("form-diagram-flat-bench-press")).toHaveCount(0);
+
+  // Check off every set/rep checkbox on Today's split (Day 2 on Wednesday) -> instantly completes session & saves to analytics!
+  const day2Card = page.getByTestId("workout-day-2");
+  await expect(day2Card).toHaveAttribute("data-today-split", "true");
+  const setCheckboxes = day2Card.locator(".set-tracker-boxes input[type='checkbox']");
+  const setCount = await setCheckboxes.count();
+  expect(setCount).toBeGreaterThanOrEqual(4);
+
+  const autoSaveResponse = page.waitForResponse((res) => res.url().includes("/api/workouts") && res.request().method() === "POST");
+  for (let i = 0; i < setCount; i += 1) {
+    await setCheckboxes.nth(i).check();
+  }
+  await autoSaveResponse;
+
+  // Weekly progress updates immediately: 1 of 3 completed, 2 remaining, Day 2 removed from remaining types.
+  await expect(page.getByTestId("weekly-completed-count")).toHaveText("1 of 3 workouts completed");
+  await expect(page.getByTestId("weekly-remaining-count")).toHaveText("2 workouts remaining");
+  await expect(page.getByTestId("weekly-remaining-types")).not.toContainText("Day 2 · Lower Body & Dumbbell Power");
+  await expect(page.getByTestId("workout-completed-badge-day-2")).toBeVisible();
+
+  // Completed session saved instantly into User Analytics state & synced to /api/workouts.
+  await expect(page.getByTestId("analytics-sessions-count")).toContainText("1 session logged");
+  expect(postedSessions).toHaveLength(1);
+  expect(postedSessions[0]).toMatchObject({ dayKey: "day-2", completed: true });
+
+  // Analytics state persists across reload.
+  const reloadWorkouts = page.waitForResponse((res) => res.url().includes("/api/workouts") && res.request().method() === "GET");
+  await page.reload();
+  await reloadWorkouts;
+  await expect(page.getByTestId("analytics-sessions-count")).toContainText("1 session logged");
+});

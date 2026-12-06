@@ -6,11 +6,18 @@ import {
   calculateDayVolume,
   calculateExerciseVolume,
   convertLoadBetweenModes,
+  EXERCISE_CATALOG,
   getCatalogExercise,
   recommendNextProgression,
   substituteExercise,
   type WorkoutExercise,
 } from "../../src/lib/workouts";
+import {
+  calculateWeeklyWorkoutProgress,
+  getExerciseFormGuide,
+  loadUserWorkoutAnalytics,
+  recordCompletedWorkoutSession,
+} from "../../src/lib/exercise-guides";
 import type { Persona } from "../../src/lib/onboarding-profile";
 
 type StoredWorkoutLog = {
@@ -357,5 +364,58 @@ describe("workout split generator, progression, substitutions, and volume tracki
     expect(recommendNextProgression({ ...cardioEx, completed: false }, 3).action).toBe("maintain");
     expect(recommendNextProgression({ ...cardioEx, completed: true }, 5).action).toBe("deload");
     expect(recommendNextProgression({ ...intW1, completed: true }, 5).action).toBe("deload");
+  });
+
+  test("resolves YouTube form guides for every catalog exercise, tracks remaining weekly workout types, and records user analytics", () => {
+    for (const item of EXERCISE_CATALOG) {
+      const guide = getExerciseFormGuide(item);
+      expect(guide.youtubeUrl).toMatch(/^https:\/\/www\.youtube\.com\/results\?search_query=/);
+      expect(guide.cues).toHaveLength(3);
+      expect(guide.primaryMuscles.length).toBeGreaterThan(0);
+    }
+
+    const program = buildWorkoutProgram({
+      frequency: 3,
+      targetMuscles: ["Chest", "Back", "Thighs", "Core"],
+      experience: "Intermediate",
+      week: 1,
+    });
+    const initialProgress = calculateWeeklyWorkoutProgress(program.days);
+    expect(initialProgress.totalWorkouts).toBe(3);
+    expect(initialProgress.completedWorkouts).toBe(0);
+    expect(initialProgress.remainingWorkouts).toBe(3);
+    expect(initialProgress.remainingTypes.map((t) => t.dayKey)).toEqual(["day-1", "day-2", "day-3"]);
+
+    // Complete all sets on Day 2 and verify remaining workouts drop to 2 with Day 2 removed.
+    const updatedDays = program.days.map((day) => {
+      if (day.dayKey !== "day-2") return day;
+      const doneExercises = day.exercises.map((ex) => ({
+        ...ex,
+        completed: true,
+        loggedSets: Array.from({ length: ex.sets }, () => ({ reps: ex.reps, weightLb: ex.weightLb, completed: true })),
+      }));
+      return { ...day, exercises: doneExercises, volume: calculateDayVolume(doneExercises) };
+    });
+
+    const afterDay2 = calculateWeeklyWorkoutProgress(updatedDays);
+    expect(afterDay2.completedWorkouts).toBe(1);
+    expect(afterDay2.remainingWorkouts).toBe(2);
+    expect(afterDay2.remainingTypes.map((t) => t.dayKey)).toEqual(["day-1", "day-3"]);
+
+    // Persist completed session into user analytics state and verify totals & deduplication.
+    const map = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        map.set(key, value);
+      },
+    };
+    const day2 = updatedDays[1];
+    recordCompletedWorkoutSession(day2, "2026-12-09", 1, storage, "user-analytics-1");
+    const analytics = loadUserWorkoutAnalytics(storage, "user-analytics-1");
+    expect(analytics.totalSessionsCompleted).toBe(1);
+    expect(analytics.totalVolumeLb).toBe(day2.volume.completedStrengthVolumeLb);
+    expect(analytics.totalSetsCompleted).toBe(day2.volume.completedSets);
+    expect(analytics.totalRepsCompleted).toBe(day2.volume.completedReps);
   });
 });

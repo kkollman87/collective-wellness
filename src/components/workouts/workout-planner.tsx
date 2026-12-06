@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import ExerciseFormDiagram from "./exercise-form-diagram";
 import FiveWeekTracker from "./five-week-tracker";
 import {
   computeFiveWeekCycleProgress,
@@ -13,7 +14,20 @@ import {
   saveCycleStartDate,
 } from "../../lib-date";
 import { useAuth } from "../../lib/auth-provider";
-import { loadOnboardingProfile, normalizeOnboardingProfile, type OnboardingProfileInput } from "../../lib/onboarding-profile";
+import {
+  calculateWeeklyWorkoutProgress,
+  getExerciseFormGuide,
+  isDayCompleted,
+  loadUserWorkoutAnalytics,
+  recordCompletedWorkoutSession,
+  type UserWorkoutAnalytics,
+} from "../../lib/exercise-guides";
+import {
+  loadOnboardingProfile,
+  normalizeOnboardingProfile,
+  type OnboardingProfile,
+  type OnboardingProfileInput,
+} from "../../lib/onboarding-profile";
 import {
   buildWorkoutProgram,
   calculateDayVolume,
@@ -24,6 +38,7 @@ import {
   substituteExercise,
   type CardioZone,
   type ExperienceLevel,
+  type LoggedSet,
   type WorkoutDayPlan,
   type WorkoutExercise,
 } from "../../lib/workouts";
@@ -38,6 +53,22 @@ function loadModeHint(exercise: WorkoutExercise): string {
   if (exercise.loadMode === "total_load") return "total bench load";
   if (exercise.loadMode === "cardio") return exercise.cardioZone ?? "Zone 2";
   return "bodyweight";
+}
+
+function resolveExerciseSets(exercise: WorkoutExercise): LoggedSet[] {
+  const targetCount = exercise.category === "cardio" ? 1 : Math.max(1, Math.min(12, Math.round(exercise.sets || 1)));
+  if (Array.isArray(exercise.loggedSets) && exercise.loggedSets.length === targetCount) {
+    return exercise.loggedSets;
+  }
+  const existing = Array.isArray(exercise.loggedSets) ? exercise.loggedSets : [];
+  return Array.from({ length: targetCount }, (_, idx) => {
+    const prior = existing[idx];
+    return {
+      reps: prior ? prior.reps : exercise.reps,
+      weightLb: prior ? prior.weightLb : exercise.weightLb,
+      completed: prior ? prior.completed : Boolean(exercise.completed),
+    };
+  });
 }
 
 export default function WorkoutPlanner() {
@@ -67,8 +98,24 @@ export default function WorkoutPlanner() {
   });
   const [dayStatus, setDayStatus] = useState<Record<string, string>>({});
   const [dayStatusWarning, setDayStatusWarning] = useState<Record<string, boolean>>({});
+  const [analytics, setAnalytics] = useState<UserWorkoutAnalytics>(() => ({
+    totalSessionsCompleted: 0,
+    totalVolumeLb: 0,
+    totalSetsCompleted: 0,
+    totalRepsCompleted: 0,
+    totalCardioMinutes: 0,
+    lastCompletedDate: null,
+    sessions: [],
+  }));
+  const [showAllDiagrams, setShowAllDiagrams] = useState(false);
+  const [openDiagrams, setOpenDiagrams] = useState<Record<string, boolean>>({});
   const savingDaysRef = useRef<Set<string>>(new Set());
   const userEditedRef = useRef(false);
+  const daysRef = useRef<WorkoutDayPlan[]>(days);
+
+  useEffect(() => {
+    daysRef.current = days;
+  }, [days]);
 
   const rebuildProgram = useCallback(
     (nextFreq: number, nextWeek: number, nextExp: ExperienceLevel, nextMuscles: string[]) => {
@@ -78,6 +125,7 @@ export default function WorkoutPlanner() {
         experience: nextExp,
         week: nextWeek,
       });
+      daysRef.current = built.days;
       setDays(built.days);
     },
     [],
@@ -91,6 +139,22 @@ export default function WorkoutPlanner() {
     return () => window.clearInterval(timer);
   }, []);
 
+  // Dynamically update split when user saves the always-available questionnaire.
+  useEffect(() => {
+    const handleProfileUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<OnboardingProfile>).detail;
+      if (!detail) return;
+      const normalized = normalizeOnboardingProfile(detail);
+      const nextFreq = [2, 3, 4, 5].includes(normalized.workoutDays) ? normalized.workoutDays : frequency;
+      const nextZones = normalized.targetZones.length > 0 ? normalized.targetZones : targetMuscles;
+      setFrequency(nextFreq);
+      setTargetMuscles(nextZones);
+      rebuildProgram(nextFreq, week, experience, nextZones);
+    };
+    window.addEventListener("collective-wellness:profile-updated", handleProfileUpdated);
+    return () => window.removeEventListener("collective-wellness:profile-updated", handleProfileUpdated);
+  }, [experience, frequency, rebuildProgram, targetMuscles, week]);
+
   useEffect(() => {
     if (!ready || userEditedRef.current) return;
     const controller = new AbortController();
@@ -98,6 +162,7 @@ export default function WorkoutPlanner() {
     async function hydrate() {
       const currentToday = getLocalCalendarDate();
       const localProfile = loadOnboardingProfile(localStorage, userScope);
+      const localAnalytics = loadUserWorkoutAnalytics(localStorage, userScope);
       let resolvedFreq = [2, 3, 4, 5].includes(localProfile.workoutDays) ? localProfile.workoutDays : 3;
       let resolvedZones = localProfile.targetZones.length > 0 ? localProfile.targetZones : ["Chest", "Back", "Thighs", "Core"];
       let resolvedCycleStart = loadCycleStartDate(localStorage, userScope) ?? currentToday.dateKey;
@@ -149,6 +214,7 @@ export default function WorkoutPlanner() {
               setToday(currentToday);
               setCycleStartDate(resolvedCycleStart);
               setCycleReady(true);
+              setAnalytics(localAnalytics);
               if (typeof data.frequency === "number") setFrequency(data.frequency);
               setWeek(typeof data.week === "number" ? data.week : resolvedWeek);
               if (data.experience) setExperience(data.experience);
@@ -166,6 +232,7 @@ export default function WorkoutPlanner() {
       setToday(currentToday);
       setCycleStartDate(resolvedCycleStart);
       setCycleReady(true);
+      setAnalytics(localAnalytics);
       setFrequency(resolvedFreq);
       setWeek(resolvedWeek);
       setTargetMuscles(resolvedZones);
@@ -179,6 +246,7 @@ export default function WorkoutPlanner() {
   }, [ready, rebuildProgram, userScope]);
 
   const programVolume = useMemo(() => calculateProgramVolume(days), [days]);
+  const weeklyProgress = useMemo(() => calculateWeeklyWorkoutProgress(days), [days]);
 
   const weeklySchedule = useMemo(
     () => resolveWeeklySplitSchedule(frequency, today.mondayFirstDayIndex),
@@ -253,86 +321,163 @@ export default function WorkoutPlanner() {
     }
   }
 
+  const saveDay = useCallback(
+    async (day: WorkoutDayPlan, options?: { autoCompleted?: boolean }) => {
+      if (savingDaysRef.current.has(day.dayKey)) return;
+      savingDaysRef.current.add(day.dayKey);
+      setDayStatusWarning((current) => ({ ...current, [day.dayKey]: false }));
+      setDayStatus((current) => ({
+        ...current,
+        [day.dayKey]: options?.autoCompleted ? "Saving completed session..." : "Saving...",
+      }));
+
+      const localDate = getLocalCalendarDate().dateKey;
+      const storageKey = `collective-wellness:workout:${userScope ?? "guest"}:${day.dayKey}`;
+      try {
+        localStorage.setItem(storageKey, JSON.stringify({ localDate, week, experience, exercises: day.exercises, volume: day.volume }));
+      } catch {
+        /* ignore local storage quota failures */
+      }
+
+      const dayIsDone = isDayCompleted(day);
+      if (dayIsDone || day.volume.completedSets > 0 || day.volume.completedCardioMinutes > 0) {
+        const nextAnalytics = recordCompletedWorkoutSession(day, localDate, week, localStorage, userScope);
+        setAnalytics(nextAnalytics);
+      }
+
+      try {
+        if (!userScope) {
+          setDayStatus((current) => ({
+            ...current,
+            [day.dayKey]: options?.autoCompleted
+              ? "Session completed & saved to analytics."
+              : "Workout log saved on this device.",
+          }));
+          return;
+        }
+
+        const response = await fetch("/api/workouts", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            dayKey: day.dayKey,
+            localDate,
+            week,
+            experience,
+            exercises: day.exercises,
+            completed: dayIsDone,
+          }),
+        });
+        if (!response.ok) {
+          setDayStatusWarning((current) => ({ ...current, [day.dayKey]: true }));
+          setDayStatus((current) => ({ ...current, [day.dayKey]: "Saved locally. Cloud sync failed — try again." }));
+          return;
+        }
+        const saved = await response.json() as { exercises?: WorkoutExercise[]; volume?: WorkoutDayPlan["volume"] };
+        if (saved.exercises && saved.volume) {
+          setDays((currentDays) =>
+            currentDays.map((item) =>
+              item.dayKey === day.dayKey ? { ...item, exercises: saved.exercises!, volume: saved.volume! } : item,
+            ),
+          );
+        }
+        setDayStatusWarning((current) => ({ ...current, [day.dayKey]: false }));
+        setDayStatus((current) => ({
+          ...current,
+          [day.dayKey]: options?.autoCompleted ? "Session completed & saved to analytics." : "Workout log synced.",
+        }));
+      } catch {
+        setDayStatusWarning((current) => ({ ...current, [day.dayKey]: true }));
+        setDayStatus((current) => ({ ...current, [day.dayKey]: "Saved locally. Cloud sync unavailable." }));
+      } finally {
+        savingDaysRef.current.delete(day.dayKey);
+      }
+    },
+    [experience, userScope, week],
+  );
+
   function updateExercise(dayKey: string, exerciseIndex: number, updater: (current: WorkoutExercise) => WorkoutExercise) {
     userEditedRef.current = true;
-    setDays((currentDays) =>
-      currentDays.map((day) => {
-        if (day.dayKey !== dayKey) return day;
-        const nextExercises = day.exercises.map((exercise, index) => (index === exerciseIndex ? updater(exercise) : exercise));
-        return {
-          ...day,
-          exercises: nextExercises,
-          volume: calculateDayVolume(nextExercises),
-        };
-      }),
-    );
-    setDayStatus((current) => ({ ...current, [dayKey]: "" }));
-    setDayStatusWarning((current) => ({ ...current, [dayKey]: false }));
+    let newlyCompletedDay: WorkoutDayPlan | null = null;
+
+    const nextDays = daysRef.current.map((day) => {
+      if (day.dayKey !== dayKey) return day;
+      const wasCompleted = isDayCompleted(day);
+      const nextExercises = day.exercises.map((exercise, index) => (index === exerciseIndex ? updater(exercise) : exercise));
+      const updatedDay: WorkoutDayPlan = {
+        ...day,
+        exercises: nextExercises,
+        volume: calculateDayVolume(nextExercises),
+      };
+      if (!wasCompleted && isDayCompleted(updatedDay)) {
+        newlyCompletedDay = updatedDay;
+      }
+      return updatedDay;
+    });
+
+    daysRef.current = nextDays;
+    setDays(nextDays);
+
+    if (newlyCompletedDay) {
+      void saveDay(newlyCompletedDay, { autoCompleted: true });
+    } else {
+      setDayStatus((current) => ({ ...current, [dayKey]: "" }));
+      setDayStatusWarning((current) => ({ ...current, [dayKey]: false }));
+    }
   }
 
-  async function saveDay(day: WorkoutDayPlan) {
-    if (savingDaysRef.current.has(day.dayKey)) return;
-    savingDaysRef.current.add(day.dayKey);
-    setDayStatusWarning((current) => ({ ...current, [day.dayKey]: false }));
-    setDayStatus((current) => ({ ...current, [day.dayKey]: "Saving..." }));
+  function toggleExerciseSet(dayKey: string, exerciseIndex: number, setIndex: number, checked: boolean) {
+    updateExercise(dayKey, exerciseIndex, (current) => {
+      const sets = resolveExerciseSets(current).map((set, idx) =>
+        idx === setIndex
+          ? { reps: current.reps, weightLb: current.weightLb, completed: checked }
+          : set,
+      );
+      return {
+        ...current,
+        loggedSets: sets,
+        completed: sets.every((set) => set.completed),
+      };
+    });
+  }
 
-    const localDate = getLocalCalendarDate().dateKey;
-    const storageKey = `collective-wellness:workout:${userScope ?? "guest"}:${day.dayKey}`;
-    try {
-      localStorage.setItem(storageKey, JSON.stringify({ localDate, week, experience, exercises: day.exercises, volume: day.volume }));
-    } catch {
-      /* ignore local storage quota failures */
-    }
+  function toggleExerciseComplete(dayKey: string, exerciseIndex: number, checked: boolean) {
+    updateExercise(dayKey, exerciseIndex, (current) => {
+      const sets = resolveExerciseSets(current).map((set) => ({
+        ...set,
+        reps: current.reps,
+        weightLb: current.weightLb,
+        completed: checked,
+      }));
+      return {
+        ...current,
+        completed: checked,
+        loggedSets: sets,
+      };
+    });
+  }
 
-    try {
-      if (!userScope) {
-        setDayStatus((current) => ({ ...current, [day.dayKey]: "Workout log saved on this device." }));
-        return;
-      }
+  function toggleDiagramVisibility(key: string) {
+    setOpenDiagrams((current) => {
+      const currentlyVisible = current[key] ?? showAllDiagrams;
+      return { ...current, [key]: !currentlyVisible };
+    });
+  }
 
-      const response = await fetch("/api/workouts", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          dayKey: day.dayKey,
-          localDate,
-          week,
-          experience,
-          exercises: day.exercises,
-          completed: day.exercises.every((exercise) => exercise.completed),
-        }),
-      });
-      if (!response.ok) {
-        setDayStatusWarning((current) => ({ ...current, [day.dayKey]: true }));
-        setDayStatus((current) => ({ ...current, [day.dayKey]: "Saved locally. Cloud sync failed — try again." }));
-        return;
-      }
-      const saved = await response.json() as { exercises?: WorkoutExercise[]; volume?: WorkoutDayPlan["volume"] };
-      if (saved.exercises && saved.volume) {
-        setDays((currentDays) =>
-          currentDays.map((item) =>
-            item.dayKey === day.dayKey ? { ...item, exercises: saved.exercises!, volume: saved.volume! } : item,
-          ),
-        );
-      }
-      setDayStatusWarning((current) => ({ ...current, [day.dayKey]: false }));
-      setDayStatus((current) => ({ ...current, [day.dayKey]: "Workout log synced." }));
-    } catch {
-      setDayStatusWarning((current) => ({ ...current, [day.dayKey]: true }));
-      setDayStatus((current) => ({ ...current, [day.dayKey]: "Saved locally. Cloud sync unavailable." }));
-    } finally {
-      savingDaysRef.current.delete(day.dayKey);
-    }
+  function toggleAllDiagrams() {
+    const next = !showAllDiagrams;
+    setShowAllDiagrams(next);
+    setOpenDiagrams({});
   }
 
   return (
     <main className="page-shell subpage-shell">
       <section className="subpage-panel workout-planner-panel">
-        <p className="eyebrow">FITNESS</p>
+        <p className="eyebrow">FITNESS &amp; MOVEMENT</p>
         <h1>Move with intention.</h1>
         <p className="hero-copy">
-          Generate your 3-to-5-day split with dumbbell, bench, and cardio progression, swap exercises cleanly, and track exact training volume.
+          Track sets and reps in real time, watch YouTube form demos, toggle visual movement diagrams, and save completed sessions straight into your analytics.
         </p>
 
         <section className="today-focus-banner" aria-label="Today's scheduled workout" data-testid="workout-today-banner">
@@ -353,6 +498,68 @@ export default function WorkoutPlanner() {
               Jump to Day {activeDayPlan.day} ↓
             </a>
           )}
+        </section>
+
+        {/* Weekly Workout Progress & Remaining Workout Types */}
+        <section
+          className="weekly-progress-panel"
+          aria-label="Weekly workout progress"
+          data-testid="weekly-workout-progress"
+        >
+          <div className="weekly-progress-head">
+            <div>
+              <span className="eyebrow">WEEKLY WORKOUT PROGRESS</span>
+              <h2 data-testid="weekly-completed-count">
+                {weeklyProgress.completedWorkouts} of {weeklyProgress.totalWorkouts} workouts completed
+              </h2>
+            </div>
+            <span className="today-progress-pill" data-testid="weekly-remaining-count" aria-live="polite">
+              {weeklyProgress.remainingWorkouts === 0
+                ? "Week complete ✓"
+                : `${weeklyProgress.remainingWorkouts} ${weeklyProgress.remainingWorkouts === 1 ? "workout" : "workouts"} remaining`}
+            </span>
+          </div>
+
+          <div
+            className="weekly-progress-track"
+            role="progressbar"
+            aria-label="Weekly workout completion"
+            aria-valuemin={0}
+            aria-valuemax={weeklyProgress.totalWorkouts}
+            aria-valuenow={weeklyProgress.completedWorkouts}
+          >
+            <div className="weekly-progress-fill" style={{ width: `${weeklyProgress.percentComplete}%` }} />
+          </div>
+
+          <div className="remaining-types-block" data-testid="weekly-remaining-types">
+            {weeklyProgress.remainingTypes.length > 0 ? (
+              <>
+                <span className="remaining-types-label">Left to complete this week:</span>
+                <div className="remaining-type-pills">
+                  {weeklyProgress.remainingTypes.map((item) => (
+                    <a key={item.dayKey} className="remaining-type-pill" href={`#workout-card-${item.dayKey}`}>
+                      Day {item.day} · {item.title}
+                    </a>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <p className="save-confirmation">All scheduled workouts for Week {week} are complete!</p>
+            )}
+          </div>
+
+          <div className="analytics-strip" data-testid="workout-analytics-summary" aria-live="polite">
+            <span data-testid="analytics-sessions-count">
+              <strong>{analytics.totalSessionsCompleted}</strong>{" "}
+              {analytics.totalSessionsCompleted === 1 ? "session" : "sessions"} logged
+            </span>
+            <span data-testid="analytics-total-volume">
+              <strong>{analytics.totalVolumeLb.toLocaleString()} lb</strong> total lifted
+            </span>
+            <span data-testid="analytics-sets-reps">
+              <strong>{analytics.totalSetsCompleted}</strong> sets · <strong>{analytics.totalRepsCompleted}</strong> reps
+            </span>
+          </div>
         </section>
 
         <FiveWeekTracker
@@ -411,6 +618,16 @@ export default function WorkoutPlanner() {
               ))}
             </select>
           </label>
+
+          <button
+            type="button"
+            className="secondary-button"
+            data-testid="toggle-all-diagrams-button"
+            aria-pressed={showAllDiagrams}
+            onClick={toggleAllDiagrams}
+          >
+            {showAllDiagrams ? "Hide all form diagrams" : "Show all form diagrams"}
+          </button>
         </div>
 
         <section className="volume-summary-grid" aria-label="Weekly training volume" aria-live="polite">
@@ -437,14 +654,22 @@ export default function WorkoutPlanner() {
           {days.map((day) => {
             const scheduledWeekday = weekdayByDayNumber.get(day.day);
             const isTodaySplit = weeklySchedule.todaySlot.dayKey === day.dayKey;
+            const dayDone = isDayCompleted(day);
 
             return (
               <article
                 key={day.dayKey}
                 id={`workout-card-${day.dayKey}`}
-                className={isTodaySplit ? "workout-day-card is-today" : "workout-day-card"}
+                className={[
+                  "workout-day-card",
+                  isTodaySplit ? "is-today" : "",
+                  dayDone ? "is-completed" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
                 data-testid={`workout-${day.dayKey}`}
                 data-today-split={isTodaySplit ? "true" : "false"}
+                data-completed={dayDone ? "true" : "false"}
                 aria-current={isTodaySplit ? "date" : undefined}
                 aria-labelledby={`workout-title-${day.dayKey}`}
               >
@@ -459,13 +684,20 @@ export default function WorkoutPlanner() {
                           TODAY’S SPLIT
                         </span>
                       )}
+                      {dayDone && (
+                        <span className="completed-split-badge" data-testid={`workout-completed-badge-${day.dayKey}`}>
+                          COMPLETED ✓
+                        </span>
+                      )}
                     </div>
                     <h2 id={`workout-title-${day.dayKey}`}>{day.title}</h2>
                     <p className="group-hint">Focus: {day.focusAreas.join(", ")}</p>
                   </div>
                   <div className="day-volume-badge">
                     <span>{day.volume.plannedStrengthVolumeLb.toLocaleString()} lb</span>
-                    <small>{day.volume.plannedCardioMinutes} min cardio</small>
+                    <small>
+                      {day.volume.completedSets}/{day.volume.plannedSets} sets · {day.volume.plannedCardioMinutes} min cardio
+                    </small>
                   </div>
                 </header>
 
@@ -474,6 +706,10 @@ export default function WorkoutPlanner() {
                     const substitutes = getSubstitutesForExercise(exercise.id);
                     const exVol = calculateExerciseVolume(exercise);
                     const progression = recommendNextProgression(exercise, Math.min(5, week + 1));
+                    const sets = resolveExerciseSets(exercise);
+                    const guide = getExerciseFormGuide(exercise);
+                    const diagramKey = `${day.dayKey}:${exercise.id}:${index}`;
+                    const diagramVisible = openDiagrams[diagramKey] ?? showAllDiagrams;
 
                     return (
                       <div key={`${day.dayKey}-${exercise.id}-${index}`} className="exercise-row">
@@ -483,9 +719,7 @@ export default function WorkoutPlanner() {
                               type="checkbox"
                               checked={exercise.completed}
                               aria-label={`Complete ${exercise.name}`}
-                              onChange={(event) =>
-                                updateExercise(day.dayKey, index, (current) => ({ ...current, completed: event.target.checked }))
-                              }
+                              onChange={(event) => toggleExerciseComplete(day.dayKey, index, event.target.checked)}
                             />
                             <span>
                               <strong>{exercise.name}</strong>
@@ -518,6 +752,67 @@ export default function WorkoutPlanner() {
                               </select>
                             </label>
                           )}
+                        </div>
+
+                        {/* YouTube How-To Video Link + Toggleable Form Diagram */}
+                        <div className="exercise-guide-bar">
+                          <a
+                            className="exercise-youtube-link"
+                            data-testid={`exercise-youtube-link-${exercise.id}`}
+                            href={guide.youtubeUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Watch how to do ${exercise.name} on YouTube (opens in a new tab)`}
+                          >
+                            ▶ How-to video on YouTube ↗
+                          </a>
+                          <button
+                            type="button"
+                            className={diagramVisible ? "rsvp-button active" : "rsvp-button"}
+                            data-testid={`toggle-diagram-${day.dayKey}-${exercise.id}`}
+                            aria-expanded={diagramVisible}
+                            onClick={() => toggleDiagramVisibility(diagramKey)}
+                          >
+                            {diagramVisible ? "Hide form diagram" : "Show form diagram"}
+                          </button>
+                        </div>
+
+                        {diagramVisible && <ExerciseFormDiagram exerciseName={exercise.name} guide={guide} />}
+
+                        {/* Set & Rep Tracking Checkboxes */}
+                        <div
+                          className="set-tracker-row"
+                          role="group"
+                          aria-label={`Set and rep tracking for ${exercise.name}`}
+                          data-testid={`set-tracker-${day.dayKey}-${exercise.id}`}
+                        >
+                          <span className="set-tracker-label">
+                            {exercise.category === "cardio" ? "Session check:" : "Track sets & reps:"}
+                          </span>
+                          <div className="set-tracker-boxes">
+                            {sets.map((set, setIdx) => (
+                              <label
+                                key={setIdx}
+                                className={set.completed ? "set-check-pill checked" : "set-check-pill"}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={set.completed}
+                                  aria-label={
+                                    exercise.category === "cardio"
+                                      ? `${exercise.name} ${exercise.durationMinutes} min session`
+                                      : `${exercise.name} Set ${setIdx + 1} (${exercise.reps} reps)`
+                                  }
+                                  onChange={(event) => toggleExerciseSet(day.dayKey, index, setIdx, event.target.checked)}
+                                />
+                                <span>
+                                  {exercise.category === "cardio"
+                                    ? `${exercise.durationMinutes}m · ${exercise.cardioZone ?? "Zone 2"}`
+                                    : `Set ${setIdx + 1} · ${exercise.reps}r`}
+                                </span>
+                              </label>
+                            ))}
+                          </div>
                         </div>
 
                         <div className="exercise-inputs">
@@ -571,12 +866,18 @@ export default function WorkoutPlanner() {
                                   max={12}
                                   value={exercise.sets}
                                   aria-label={`${exercise.name} sets`}
-                                  onChange={(event) =>
-                                    updateExercise(day.dayKey, index, (current) => ({
-                                      ...current,
-                                      sets: Math.max(1, Math.round(Number(event.target.value) || 1)),
-                                    }))
-                                  }
+                                  onChange={(event) => {
+                                    const nextSets = Math.max(1, Math.min(12, Math.round(Number(event.target.value) || 1)));
+                                    updateExercise(day.dayKey, index, (current) => {
+                                      const resized = resolveExerciseSets({ ...current, sets: nextSets });
+                                      return {
+                                        ...current,
+                                        sets: nextSets,
+                                        loggedSets: resized,
+                                        completed: resized.every((s) => s.completed),
+                                      };
+                                    });
+                                  }}
                                 />
                               </label>
                               <label>
@@ -587,12 +888,14 @@ export default function WorkoutPlanner() {
                                   max={50}
                                   value={exercise.reps}
                                   aria-label={`${exercise.name} reps`}
-                                  onChange={(event) =>
+                                  onChange={(event) => {
+                                    const nextReps = Math.max(1, Math.round(Number(event.target.value) || 1));
                                     updateExercise(day.dayKey, index, (current) => ({
                                       ...current,
-                                      reps: Math.max(1, Math.round(Number(event.target.value) || 1)),
-                                    }))
-                                  }
+                                      reps: nextReps,
+                                      loggedSets: resolveExerciseSets(current).map((s) => ({ ...s, reps: nextReps })),
+                                    }));
+                                  }}
                                 />
                               </label>
                               <label>
@@ -606,12 +909,14 @@ export default function WorkoutPlanner() {
                                   title={exercise.loadMode === "bodyweight" ? "Bodyweight exercise — external load not applicable" : undefined}
                                   value={exercise.weightLb}
                                   aria-label={`${exercise.name} weight`}
-                                  onChange={(event) =>
+                                  onChange={(event) => {
+                                    const nextWeight = Math.max(0, Number(event.target.value) || 0);
                                     updateExercise(day.dayKey, index, (current) => ({
                                       ...current,
-                                      weightLb: Math.max(0, Number(event.target.value) || 0),
-                                    }))
-                                  }
+                                      weightLb: nextWeight,
+                                      loggedSets: resolveExerciseSets(current).map((s) => ({ ...s, weightLb: nextWeight })),
+                                    }));
+                                  }}
                                 />
                               </label>
                               <div className="exercise-volume-stat">
@@ -629,7 +934,7 @@ export default function WorkoutPlanner() {
                 </div>
 
                 <div className="workout-day-actions">
-                  <button type="button" className="primary-link" onClick={() => saveDay(day)}>
+                  <button type="button" className="primary-link" onClick={() => void saveDay(day)}>
                     Save Day {day.day} log <span aria-hidden="true">↗</span>
                   </button>
                   {dayStatus[day.dayKey] && (
