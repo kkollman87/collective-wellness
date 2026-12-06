@@ -29,6 +29,8 @@ jobs:
         run: |
           set -o pipefail
           npx vitest run --reporter=verbose 2>&1 | tee vitest.log
+      - name: Build Production App
+        run: npm run build
       - name: Run End-to-End Suites (Playwright - 45 Tests)
         run: |
           set -o pipefail
