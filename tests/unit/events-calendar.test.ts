@@ -10,6 +10,12 @@ import {
   type RsvpStatus,
 } from "../../src/lib/events";
 import { addDaysToDateKey, getZonedDateKey } from "../../src/lib/habits";
+import {
+  buildConsolidatedAgenda,
+  formatAgendaTime,
+  loadSyncedCalendarAppointments,
+  saveSyncedCalendarAppointments,
+} from "../../src/lib/calendar-agenda";
 
 type StoredRsvpRow = {
   user_id: string;
@@ -179,5 +185,55 @@ describe("community event calendar date-range filtering, tags, and RSVP persiste
 
     expect(loadLocalEventRsvps(storage, "user-a")).toEqual({ "cw-evt-sunrise-river-yoga": "going" });
     expect(loadLocalEventRsvps(storage, "user-b")).toEqual({ "cw-evt-downtown-run-club": "interested" });
+  });
+
+  test("consolidates local events with synced calendar appointments chronologically and formats agenda times", () => {
+    const map = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        map.set(key, value);
+      },
+    };
+
+    saveSyncedCalendarAppointments(
+      [
+        {
+          id: "appt-1",
+          title: "Physical Therapy Check-in",
+          localDate: "2026-12-09",
+          startTime: "09:30",
+          calendarName: "Google Calendar",
+          location: "Downtown Clinic",
+        },
+        {
+          id: "appt-2",
+          title: "Evening Walk with Sam",
+          localDate: "2026-12-10",
+          startTime: "18:15",
+          calendarName: "Apple Calendar",
+        },
+      ],
+      storage,
+      "user-agenda",
+    );
+
+    const loaded = loadSyncedCalendarAppointments(storage, "user-agenda");
+    expect(loaded).toHaveLength(2);
+    expect(formatAgendaTime("07:00")).toBe("7:00 AM");
+    expect(formatAgendaTime("18:15")).toBe("6:15 PM");
+
+    const agenda = buildConsolidatedAgenda({
+      todayDateKey: "2026-12-09",
+      calendarAppointments: loaded,
+      rsvps: { "cw-evt-sunrise-river-yoga": "going" },
+      maxItems: 4,
+    });
+    expect(agenda).toHaveLength(4);
+    expect(agenda.some((item) => item.source === "calendar" && item.title === "Physical Therapy Check-in")).toBe(true);
+    expect(agenda.some((item) => item.source === "local-event" && item.rsvpStatus === "going")).toBe(true);
+    // Chronological order: 08:00 local event on Dec 9 comes before 09:30 calendar appointment on Dec 9.
+    expect(agenda[0].startTime).toBe("08:00");
+    expect(agenda[1].startTime).toBe("09:30");
   });
 });

@@ -167,3 +167,102 @@ test("Workout Planner auto-selects today's split day and syncs cycle week with F
   await expect(page.getByTestId("cycle-progress-summary")).toContainText("Week 4 · Day 22 of 35");
   await expect(page.getByTestId("cycle-milestone-week-4")).toHaveAttribute("data-status", "current");
 });
+
+test("Home Today Hub fits above the fold with workout, interactive habits checklist, meditation alarm badge, and consolidated agenda", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-12-09T12:00:00.000Z") });
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  const habitPosts: Array<{ habitKey: string; localDate: string; completed: boolean }> = [];
+
+  await page.addInitScript(() => {
+    window.localStorage.setItem("collective-wellness:meditation-alarm", "06:45");
+    window.localStorage.setItem(
+      "collective-wellness:calendar-appointments:user-hub-compact",
+      JSON.stringify([
+        {
+          id: "cal-1",
+          title: "Dental & Wellness Checkup",
+          localDate: "2026-12-09",
+          startTime: "10:30",
+          calendarName: "Google Calendar",
+          location: "Midtown",
+        },
+      ]),
+    );
+  });
+
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({ json: { user: { id: "user-hub-compact", email: "sam@example.test", displayName: "Sam Patel" } } }),
+  );
+  await page.route("**/api/settings", (route) =>
+    route.fulfill({
+      json: {
+        notificationMethod: "in-app",
+        cycleStartDate: "2026-12-01",
+        profileVersion: 1,
+        onboardingProfile: {
+          workoutDays: 3,
+          habitBaselines: {
+            meditationAlarm: "06:45",
+            careerModule: false,
+            timezone: "UTC",
+            dailyHabits: ["meditation", "hydration", "sleep"],
+          },
+        },
+      },
+    }),
+  );
+  await page.route("**/api/habits**", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({ json: { timezone: "UTC", logs: [] } });
+      return;
+    }
+    const body = route.request().postDataJSON() as { habitKey: string; localDate: string; completed: boolean };
+    habitPosts.push(body);
+    await route.fulfill({
+      json: {
+        logs: [{ habitKey: body.habitKey, localDate: body.localDate, completed: body.completed, updatedAt: new Date().toISOString() }],
+      },
+    });
+  });
+  await page.route("**/api/events**", (route) => route.fulfill({ json: { rsvps: { "cw-evt-sunrise-river-yoga": "going" } } }));
+
+  const settingsReady = page.waitForResponse((res) => res.url().includes("/api/settings") && res.request().method() === "GET");
+  await page.goto("/");
+  await settingsReady;
+
+  // Entire Today Hub fits cleanly above the fold on desktop (1440x900).
+  const hubBox = await page.getByTestId("today-workout-hub").boundingBox();
+  expect(hubBox).not.toBeNull();
+  expect((hubBox?.y ?? 0) + (hubBox?.height ?? 9999)).toBeLessThanOrEqual(900);
+
+  // Meditation alarm badge reflects configured alarm time and links to /mindfulness.
+  const alarmBadge = page.getByTestId("today-meditation-alarm-badge");
+  await expect(alarmBadge).toBeVisible();
+  await expect(alarmBadge).toContainText("6:45 AM");
+  await expect(alarmBadge).toHaveAttribute("href", "/mindfulness");
+
+  // Interactive Today's Habits check-off list toggles completion and syncs via /api/habits.
+  await expect(page.getByTestId("today-habits-progress")).toHaveText("0/3 done");
+  await Promise.all([
+    page.waitForResponse((res) => res.url().includes("/api/habits") && res.request().method() === "POST"),
+    page.getByRole("checkbox", { name: "Check off Daily meditation" }).check(),
+  ]);
+  await expect(page.getByTestId("today-habits-progress")).toHaveText("1/3 done");
+  await expect(page.getByTestId("today-habit-streak-meditation")).toHaveText("1d");
+  expect(habitPosts).toHaveLength(1);
+  expect(habitPosts[0]).toMatchObject({ habitKey: "meditation", completed: true });
+
+  // Consolidated bullet list combines both local events and synced calendar appointments.
+  const agendaList = page.getByTestId("today-agenda-list");
+  await expect(agendaList.getByTestId("agenda-item-calendar").first()).toContainText("Dental & Wellness Checkup");
+  await expect(agendaList.getByTestId("agenda-item-local-event").first()).toContainText("Sunrise Mobility & Flow by the River");
+
+  // Mobile 375px layout keeps zero horizontal overflow.
+  await page.setViewportSize({ width: 375, height: 812 });
+  const mobileMetrics = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+  }));
+  expect(mobileMetrics.scrollWidth).toBeLessThanOrEqual(mobileMetrics.innerWidth);
+});

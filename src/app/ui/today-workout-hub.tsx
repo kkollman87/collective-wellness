@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import FiveWeekTracker from "../../components/workouts/five-week-tracker";
 import {
   formatLocalDateDisplay,
@@ -11,7 +12,36 @@ import {
   saveCycleStartDate,
 } from "../../lib-date";
 import { useAuth } from "../../lib/auth-provider";
-import { loadOnboardingProfile, normalizeOnboardingProfile, type OnboardingProfileInput } from "../../lib/onboarding-profile";
+import {
+  buildConsolidatedAgenda,
+  formatAgendaTime,
+  formatRelativeAgendaDay,
+  loadSyncedCalendarAppointments,
+  type CalendarAppointment,
+} from "../../lib/calendar-agenda";
+import {
+  buildCuratedCommunityEvents,
+  loadLocalEventRsvps,
+  type CommunityEvent,
+  type RsvpStatus,
+} from "../../lib/events";
+import {
+  calculateAllHabitStreaks,
+  deduplicateHabitLogs,
+  loadLocalHabitLogs,
+  saveLocalHabitLogs,
+  type HabitBaselineKey,
+  type HabitCheckInRecord,
+} from "../../lib/habits";
+import {
+  DEFAULT_DAILY_HABITS,
+  DEFAULT_MEDITATION_ALARM,
+  loadOnboardingProfile,
+  normalizeOnboardingProfile,
+  type OnboardingProfileInput,
+} from "../../lib/onboarding-profile";
+
+const MEDITATION_ALARM_KEY = "collective-wellness:meditation-alarm";
 
 const TRAINING_THEMES = [
   { title: "Upper push & bench strength", focus: "Pressing power, chest, shoulders, and steady movement" },
@@ -29,16 +59,31 @@ const RECOVERY_THEMES = {
 export default function TodayWorkoutHub() {
   const { user } = useAuth();
   const userScope = user?.id ?? user?.email ?? null;
+
   const [today, setToday] = useState(() => getLocalCalendarDate());
   const [cycleDate, setCycleDate] = useState(() => getLocalCalendarDate().dateKey);
   const [workoutDays, setWorkoutDays] = useState<number>(3);
+  const [dailyHabits, setDailyHabits] = useState<HabitBaselineKey[]>(DEFAULT_DAILY_HABITS);
+  const [meditationAlarm, setMeditationAlarm] = useState<string>(DEFAULT_MEDITATION_ALARM);
+  const [habitLogs, setHabitLogs] = useState<HabitCheckInRecord[]>([]);
+  const [localEvents, setLocalEvents] = useState<CommunityEvent[]>(() =>
+    buildCuratedCommunityEvents(getLocalCalendarDate().dateKey),
+  );
+  const [eventRsvps, setEventRsvps] = useState<Record<string, RsvpStatus>>({});
+  const [calendarAppointments, setCalendarAppointments] = useState<CalendarAppointment[]>([]);
   const [ready, setReady] = useState(false);
   const [saveStatus, setSaveStatus] = useState("");
   const [saveWarning, setSaveWarning] = useState(false);
 
+  const habitLogsRef = useRef<HabitCheckInRecord[]>(habitLogs);
+  const pendingHabitsRef = useRef<Set<string>>(new Set());
+  const userToggledHabitRef = useRef(false);
+
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
+    userToggledHabitRef.current = false;
+
     const refreshToday = () => {
       if (active) setToday(getLocalCalendarDate());
     };
@@ -48,37 +93,96 @@ export default function TodayWorkoutHub() {
       const currentLocal = getLocalCalendarDate();
       const localStart = loadCycleStartDate(window.localStorage, userScope) ?? currentLocal.dateKey;
       const localProfile = loadOnboardingProfile(window.localStorage, userScope);
+      const localHabits = loadLocalHabitLogs(window.localStorage, userScope);
+      const localRsvps = loadLocalEventRsvps(window.localStorage, userScope);
+      const syncedCalendar = loadSyncedCalendarAppointments(window.localStorage, userScope);
+      const savedAlarm = window.localStorage.getItem(MEDITATION_ALARM_KEY)?.trim() || "";
+
       let resolvedStart = localStart;
       let resolvedWorkoutDays = localProfile.workoutDays;
+      let resolvedDailyHabits =
+        localProfile.habitBaselines.dailyHabits.length > 0
+          ? localProfile.habitBaselines.dailyHabits
+          : DEFAULT_DAILY_HABITS;
+      let resolvedAlarm = savedAlarm || localProfile.habitBaselines.meditationAlarm || DEFAULT_MEDITATION_ALARM;
+      let resolvedHabitLogs = localHabits;
+      let resolvedEvents = buildCuratedCommunityEvents(currentLocal.dateKey);
+      let resolvedRsvps = localRsvps;
 
       if (user) {
-        try {
-          const response = await fetch("/api/settings", {
+        const [settingsResult, habitsResult, eventsResult] = await Promise.allSettled([
+          fetch("/api/settings", {
             credentials: "same-origin",
             cache: "no-store",
             signal: controller.signal,
-          });
-          if (response.ok) {
-            const settings = await response.json() as {
-              cycleStartDate?: string | null;
-              onboardingProfile?: OnboardingProfileInput | null;
-            };
-            if (settings?.cycleStartDate && parseLocalDateKey(settings.cycleStartDate)) {
-              resolvedStart = settings.cycleStartDate;
-              saveCycleStartDate(resolvedStart, window.localStorage, userScope);
+          }).then(async (res) => (res.ok ? (res.json() as Promise<{
+            cycleStartDate?: string | null;
+            onboardingProfile?: OnboardingProfileInput | null;
+          }>) : null)),
+          fetch(`/api/habits?timezone=${encodeURIComponent(currentLocal.timeZone)}`, {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal,
+          }).then(async (res) => (res.ok ? (res.json() as Promise<{ logs?: HabitCheckInRecord[] }>) : null)),
+          fetch(`/api/events?timezone=${encodeURIComponent(currentLocal.timeZone)}`, {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal,
+          }).then(async (res) => (res.ok ? (res.json() as Promise<{
+            events?: CommunityEvent[];
+            rsvps?: Record<string, RsvpStatus>;
+          }>) : null)),
+        ]);
+
+        if (settingsResult.status === "fulfilled" && settingsResult.value) {
+          const settings = settingsResult.value;
+          if (settings.cycleStartDate && parseLocalDateKey(settings.cycleStartDate)) {
+            resolvedStart = settings.cycleStartDate;
+            saveCycleStartDate(resolvedStart, window.localStorage, userScope);
+          }
+          if (settings.onboardingProfile) {
+            const normalized = normalizeOnboardingProfile(settings.onboardingProfile);
+            resolvedWorkoutDays = normalized.workoutDays;
+            if (normalized.habitBaselines.dailyHabits.length > 0) {
+              resolvedDailyHabits = normalized.habitBaselines.dailyHabits;
             }
-            if (settings?.onboardingProfile) {
-              resolvedWorkoutDays = normalizeOnboardingProfile(settings.onboardingProfile).workoutDays;
+            if (!savedAlarm && normalized.habitBaselines.meditationAlarm) {
+              resolvedAlarm = normalized.habitBaselines.meditationAlarm;
             }
           }
-        } catch {
-          /* fall back to local cycle start date */
+        }
+
+        if (habitsResult.status === "fulfilled" && habitsResult.value?.logs) {
+          resolvedHabitLogs = saveLocalHabitLogs(
+            deduplicateHabitLogs([...habitsResult.value.logs, ...localHabits]),
+            window.localStorage,
+            userScope,
+          );
+        }
+
+        if (eventsResult.status === "fulfilled" && eventsResult.value) {
+          if (Array.isArray(eventsResult.value.events) && eventsResult.value.events.length > 0) {
+            resolvedEvents = eventsResult.value.events;
+          }
+          if (eventsResult.value.rsvps) {
+            resolvedRsvps = { ...localRsvps, ...eventsResult.value.rsvps };
+          }
         }
       }
+
       if (!active || controller.signal.aborted) return;
       setToday(currentLocal);
       setCycleDate(resolvedStart);
       setWorkoutDays(resolvedWorkoutDays);
+      setDailyHabits(resolvedDailyHabits);
+      setMeditationAlarm(resolvedAlarm);
+      if (!userToggledHabitRef.current) {
+        habitLogsRef.current = resolvedHabitLogs;
+        setHabitLogs(resolvedHabitLogs);
+      }
+      setLocalEvents(resolvedEvents);
+      setEventRsvps(resolvedRsvps);
+      setCalendarAppointments(syncedCalendar);
       setReady(true);
     }
 
@@ -121,6 +225,54 @@ export default function TodayWorkoutHub() {
     }
   }
 
+  const toggleTodayHabit = useCallback(
+    async (habitKey: HabitBaselineKey, completed: boolean) => {
+      const lockKey = `${habitKey}:${today.dateKey}`;
+      if (pendingHabitsRef.current.has(lockKey)) return;
+
+      userToggledHabitRef.current = true;
+      pendingHabitsRef.current.add(lockKey);
+
+      const optimistic: HabitCheckInRecord = {
+        habitKey,
+        localDate: today.dateKey,
+        completed,
+        updatedAt: new Date().toISOString(),
+      };
+      const nextLocal = saveLocalHabitLogs([...habitLogsRef.current, optimistic], window.localStorage, userScope);
+      habitLogsRef.current = nextLocal;
+      setHabitLogs(nextLocal);
+
+      try {
+        if (!userScope) return;
+        const response = await fetch("/api/habits", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            habitKey,
+            localDate: today.dateKey,
+            completed,
+            timezone: today.timeZone,
+          }),
+        });
+        if (response.ok) {
+          const data = await response.json() as { logs?: HabitCheckInRecord[] };
+          if (Array.isArray(data.logs)) {
+            const synced = saveLocalHabitLogs(data.logs, window.localStorage, userScope);
+            habitLogsRef.current = synced;
+            setHabitLogs(synced);
+          }
+        }
+      } catch {
+        /* local optimistic state already persisted */
+      } finally {
+        pendingHabitsRef.current.delete(lockKey);
+      }
+    },
+    [today.dateKey, today.timeZone, userScope],
+  );
+
   const schedule = useMemo(
     () => resolveWeeklySplitSchedule(workoutDays, today.mondayFirstDayIndex),
     [workoutDays, today.mondayFirstDayIndex],
@@ -138,42 +290,167 @@ export default function TodayWorkoutHub() {
     [today.date, today.timeZone],
   );
 
+  const habitStreaks = useMemo(
+    () => calculateAllHabitStreaks(habitLogs, today.dateKey, dailyHabits),
+    [habitLogs, today.dateKey, dailyHabits],
+  );
+
+  const completedHabitsCount = useMemo(
+    () => habitStreaks.filter((item) => item.completedToday).length,
+    [habitStreaks],
+  );
+
+  const consolidatedAgenda = useMemo(
+    () =>
+      buildConsolidatedAgenda({
+        todayDateKey: today.dateKey,
+        localEvents,
+        rsvps: eventRsvps,
+        calendarAppointments,
+        meditationAlarm,
+        workoutTitle: todayTheme.title,
+        isRestDay: todaySlot.isRest,
+        maxItems: 4,
+      }),
+    [calendarAppointments, eventRsvps, localEvents, meditationAlarm, today.dateKey, todaySlot.isRest, todayTheme.title],
+  );
+
   return (
-    <section className="today-workout-hub" aria-label="Today and workout plan" data-testid="today-workout-hub">
-      <div className="today-hub-head">
-        <div>
+    <section className="today-workout-hub today-hub-compact" aria-label="Today Hub" data-testid="today-workout-hub">
+      <header className="today-hub-head">
+        <div className="today-hub-title-block">
           <p className="eyebrow">TODAY HUB · {today.timeZone}</p>
-          <h2 data-testid="today-hub-date">{formattedDate}</h2>
-          <p className="hub-intro">Your local day, your pace. Today’s split updates automatically for your timezone.</p>
+          <h1 data-testid="today-hub-date">{formattedDate}</h1>
         </div>
-        <span className="today-mark" aria-hidden="true">✳</span>
-      </div>
 
-      <div className="today-split-card" data-testid="today-split-card">
-        <span className="module-tag">
-          {todaySlot.weekdayName.toUpperCase()} ·{" "}
-          {todaySlot.workoutDayNumber !== null ? `DAY ${todaySlot.workoutDayNumber} · TODAY’S SPLIT` : "TODAY’S RECOVERY"}
-        </span>
-        <h3>{todayTheme.title}</h3>
-        <p>{todayTheme.focus}</p>
-      </div>
+        <div className="today-hub-badges">
+          <Link
+            href="/mindfulness"
+            className="meditation-alarm-badge"
+            data-testid="today-meditation-alarm-badge"
+            aria-label={`Meditation alarm set for ${formatAgendaTime(meditationAlarm)}. Open mindfulness settings.`}
+          >
+            <span className="alarm-badge-icon" aria-hidden="true">◷</span>
+            <span>
+              <strong>Meditation · {formatAgendaTime(meditationAlarm)}</strong>
+              <small>10 min daily alarm</small>
+            </span>
+          </Link>
+          <Link className="primary-link today-hub-cta" href="/fitness">
+            Start workout <span aria-hidden="true">↗</span>
+          </Link>
+        </div>
+      </header>
 
-      <div className="workout-week" aria-label="Weekly workout split" data-testid="today-weekly-strip">
-        {schedule.slots.map((slot) => {
-          const isToday = slot.mondayFirstIndex === schedule.todayIndex;
-          return (
-            <div
-              key={slot.weekdayName}
-              className={isToday ? "workout-day current" : "workout-day"}
-              aria-current={isToday ? "date" : undefined}
-              data-testid={`today-week-day-${slot.weekdayName.toLowerCase()}`}
-              data-today={isToday ? "true" : "false"}
-            >
-              <span>{slot.shortName}</span>
-              <small>{slot.workoutDayNumber !== null ? `DAY ${slot.workoutDayNumber}` : "REST"}</small>
-            </div>
-          );
-        })}
+      <div className="today-hub-grid" data-testid="today-hub-grid">
+        {/* Card 1: Today's Workout */}
+        <section className="today-hub-tile today-workout-tile" aria-label="Today's workout" data-testid="today-workout-card">
+          <div className="today-tile-head">
+            <span className="eyebrow">TODAY’S WORKOUT</span>
+            <Link className="today-tile-link" href="/fitness">
+              Open plan →
+            </Link>
+          </div>
+
+          <div className="today-split-card" data-testid="today-split-card">
+            <span className="module-tag">
+              {todaySlot.weekdayName.toUpperCase()} ·{" "}
+              {todaySlot.workoutDayNumber !== null ? `DAY ${todaySlot.workoutDayNumber} · TODAY’S SPLIT` : "TODAY’S RECOVERY"}
+            </span>
+            <h2>{todayTheme.title}</h2>
+            <p>{todayTheme.focus}</p>
+          </div>
+
+          <div className="workout-week" aria-label="Weekly workout split" data-testid="today-weekly-strip">
+            {schedule.slots.map((slot) => {
+              const isToday = slot.mondayFirstIndex === schedule.todayIndex;
+              return (
+                <div
+                  key={slot.weekdayName}
+                  className={isToday ? "workout-day current" : "workout-day"}
+                  aria-current={isToday ? "date" : undefined}
+                  data-testid={`today-week-day-${slot.weekdayName.toLowerCase()}`}
+                  data-today={isToday ? "true" : "false"}
+                >
+                  <span>{slot.shortName}</span>
+                  <small>{slot.workoutDayNumber !== null ? `DAY ${slot.workoutDayNumber}` : "REST"}</small>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Card 2: Today's Habits Check-off List */}
+        <section className="today-hub-tile today-habits-tile" aria-label="Today's habits check-off list" data-testid="today-habits-card">
+          <div className="today-tile-head">
+            <span className="eyebrow">TODAY’S HABITS</span>
+            <span className="today-progress-pill" data-testid="today-habits-progress" aria-live="polite">
+              {completedHabitsCount}/{habitStreaks.length} done
+            </span>
+          </div>
+
+          <ul className="today-habit-checklist" data-testid="today-habit-checklist">
+            {habitStreaks.map((habit) => (
+              <li key={habit.habitKey} className={habit.completedToday ? "today-habit-row done" : "today-habit-row"}>
+                <label className="today-habit-check">
+                  <input
+                    type="checkbox"
+                    checked={habit.completedToday}
+                    aria-label={`Check off ${habit.label}`}
+                    onChange={(event) => void toggleTodayHabit(habit.habitKey, event.target.checked)}
+                  />
+                  <span className="today-habit-name">{habit.label}</span>
+                </label>
+                <span className="today-habit-streak" data-testid={`today-habit-streak-${habit.habitKey}`}>
+                  {habit.currentStreak}d
+                </span>
+              </li>
+            ))}
+          </ul>
+
+          <div className="today-tile-foot">
+            <Link className="today-tile-link" href="/habits">
+              Manage streaks &amp; meditation →
+            </Link>
+          </div>
+        </section>
+
+        {/* Card 3: Consolidated Local Events & Synced Calendar Bullet List */}
+        <section
+          className="today-hub-tile today-agenda-tile"
+          aria-label="Local events and synced calendar appointments"
+          data-testid="today-agenda-card"
+        >
+          <div className="today-tile-head">
+            <span className="eyebrow">EVENTS &amp; CALENDAR</span>
+            <Link className="today-tile-link" href="/community">
+              All events →
+            </Link>
+          </div>
+
+          <ul className="today-agenda-list" data-testid="today-agenda-list">
+            {consolidatedAgenda.map((item) => (
+              <li
+                key={item.id}
+                className="today-agenda-item"
+                data-source={item.source}
+                data-testid={`agenda-item-${item.source}`}
+              >
+                <div className="agenda-item-top">
+                  <Link href={item.href} className="agenda-item-title">
+                    {item.title}
+                  </Link>
+                  <span className={item.source === "calendar" ? "agenda-source-pill calendar" : "agenda-source-pill event"}>
+                    {item.source === "calendar" ? "Calendar" : item.rsvpStatus === "going" ? "Going" : "Local event"}
+                  </span>
+                </div>
+                <small className="agenda-item-meta">
+                  {formatRelativeAgendaDay(item.localDate, today.dateKey)} · {formatAgendaTime(item.startTime)} · {item.detail}
+                </small>
+              </li>
+            ))}
+          </ul>
+        </section>
       </div>
 
       <FiveWeekTracker
