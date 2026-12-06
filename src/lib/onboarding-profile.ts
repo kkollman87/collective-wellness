@@ -2,6 +2,26 @@ export const ONBOARDING_PROFILE_KEY = "collective-wellness:onboarding-profile";
 export const FASTING_WINDOWS = ["Standard", "12:12", "14:10", "16:8", "18:6", "20:4", "OMAD", "Custom"] as const;
 export const WORKOUT_DAY_OPTIONS = [2, 3, 4, 5] as const;
 
+export const DIET_STYLES = [
+  "Intermittent Fasting",
+  "Mediterranean",
+  "High-Protein",
+  "Plant-Based",
+  "Low-Carb / Keto",
+  "Balanced Whole Foods",
+  "Anti-Inflammatory",
+] as const;
+export type DietStyle = (typeof DIET_STYLES)[number];
+
+export const WEEKDAY_KEYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+export type WeekdayKey = (typeof WEEKDAY_KEYS)[number];
+
+export type DietPlanConfig = {
+  style: DietStyle;
+  activeDaysPerWeek: number;
+  activeDays: WeekdayKey[];
+};
+
 export const TARGET_ZONES = [
   "Upper arms", "Lower arms", "Chest", "Back", "Shoulders", "Core",
   "Waist", "Underarms", "Glutes", "Thighs", "Calves", "Full-body mobility",
@@ -56,12 +76,15 @@ export type OnboardingProfile = {
   targetZones: string[];
   hardware: string[];
   fastingWindow: string;
+  dietPlan: DietPlanConfig;
+  location: string;
   groceryBudget: GroceryBudget;
   groceryStores: string[];
   habitBaselines: HabitBaselines;
 };
 
-export type OnboardingProfileInput = Partial<Omit<OnboardingProfile, "habitBaselines">> & {
+export type OnboardingProfileInput = Partial<Omit<OnboardingProfile, "habitBaselines" | "dietPlan">> & {
+  dietPlan?: Partial<DietPlanConfig> | null;
   habitBaselines?: Partial<HabitBaselines> | null;
   meditationAlarm?: string;
   careerModule?: boolean;
@@ -207,6 +230,74 @@ export function normalizeHabitBaselines(
   return { meditationAlarm, careerModule, timezone, dailyHabits };
 }
 
+export function defaultActiveDietDays(count: number): WeekdayKey[] {
+  const safeCount = Math.min(7, Math.max(1, Math.round(Number.isFinite(count) ? count : 5)));
+  return WEEKDAY_KEYS.slice(0, safeCount);
+}
+
+const dietStyleAliases: Record<string, DietStyle> = Object.fromEntries(
+  DIET_STYLES.map((style) => [style.toLowerCase(), style]),
+);
+
+const weekdayAliases: Record<string, WeekdayKey> = {
+  mon: "Mon", monday: "Mon",
+  tue: "Tue", tues: "Tue", tuesday: "Tue",
+  wed: "Wed", wednesday: "Wed",
+  thu: "Thu", thur: "Thu", thurs: "Thu", thursday: "Thu",
+  fri: "Fri", friday: "Fri",
+  sat: "Sat", saturday: "Sat",
+  sun: "Sun", sunday: "Sun",
+};
+
+export function normalizeDietStyle(value: unknown, fastingWindow = "Standard"): DietStyle {
+  if (typeof value === "string") {
+    const match = dietStyleAliases[value.trim().toLowerCase()];
+    if (match) return match;
+  }
+  return fastingWindow !== "Standard" ? "Intermittent Fasting" : "Balanced Whole Foods";
+}
+
+export function normalizeDietPlan(
+  value: Partial<DietPlanConfig> | null | undefined,
+  fastingWindow = "Standard",
+): DietPlanConfig {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const style = normalizeDietStyle(source.style, fastingWindow);
+
+  const parsedDays: WeekdayKey[] = [];
+  if (Array.isArray(source.activeDays)) {
+    const seen = new Set<WeekdayKey>();
+    for (const item of source.activeDays) {
+      if (typeof item !== "string") continue;
+      const canonical = weekdayAliases[item.trim().toLowerCase()];
+      if (canonical && !seen.has(canonical)) {
+        seen.add(canonical);
+        parsedDays.push(canonical);
+      }
+    }
+  }
+
+  const orderedDays = WEEKDAY_KEYS.filter((day) => parsedDays.includes(day));
+  const requestedCount = typeof source.activeDaysPerWeek === "number" && Number.isFinite(source.activeDaysPerWeek)
+    ? Math.min(7, Math.max(1, Math.round(source.activeDaysPerWeek)))
+    : null;
+
+  if (orderedDays.length > 0) {
+    return {
+      style,
+      activeDaysPerWeek: orderedDays.length,
+      activeDays: orderedDays,
+    };
+  }
+
+  const fallbackCount = requestedCount ?? 5;
+  return {
+    style,
+    activeDaysPerWeek: fallbackCount,
+    activeDays: defaultActiveDietDays(fallbackCount),
+  };
+}
+
 export function normalizeOnboardingProfile(value: OnboardingProfileInput | null | undefined): OnboardingProfile {
   const workoutDays = WORKOUT_DAY_OPTIONS.includes(Number(value?.workoutDays) as (typeof WORKOUT_DAY_OPTIONS)[number])
     ? Number(value?.workoutDays)
@@ -220,6 +311,8 @@ export function normalizeOnboardingProfile(value: OnboardingProfileInput | null 
   const fastingWindow = FASTING_WINDOWS.includes(value?.fastingWindow as (typeof FASTING_WINDOWS)[number])
     ? value!.fastingWindow!
     : "Standard";
+  const dietPlan = normalizeDietPlan(value?.dietPlan, fastingWindow);
+  const location = typeof value?.location === "string" ? value.location.trim().slice(0, 120) : "";
   const groceryBudget = normalizeGroceryBudget(value?.groceryBudget);
   const groceryStores = normalizeGroceryStores(value?.groceryStores);
   const habitBaselines = normalizeHabitBaselines(value?.habitBaselines, {
@@ -227,7 +320,7 @@ export function normalizeOnboardingProfile(value: OnboardingProfileInput | null 
     careerModule: value?.careerModule,
     timezone: value?.timezone,
   });
-  return { workoutDays, targetZones, hardware, fastingWindow, groceryBudget, groceryStores, habitBaselines };
+  return { workoutDays, targetZones, hardware, fastingWindow, dietPlan, location, groceryBudget, groceryStores, habitBaselines };
 }
 
 export function validateOnboardingProfileInput(
@@ -247,6 +340,36 @@ export function validateOnboardingProfileInput(
   if (raw.fastingWindow !== undefined) {
     if (typeof raw.fastingWindow !== "string" || !FASTING_WINDOWS.includes(raw.fastingWindow as (typeof FASTING_WINDOWS)[number])) {
       return { ok: false, error: "Invalid fasting window." };
+    }
+  }
+  if (raw.dietPlan !== undefined && raw.dietPlan !== null) {
+    if (typeof raw.dietPlan !== "object" || Array.isArray(raw.dietPlan)) {
+      return { ok: false, error: "Invalid diet plan." };
+    }
+    const diet = raw.dietPlan as Record<string, unknown>;
+    if (diet.style !== undefined && (typeof diet.style !== "string" || !(diet.style.trim().toLowerCase() in dietStyleAliases))) {
+      return { ok: false, error: "Invalid diet style." };
+    }
+    if (diet.activeDaysPerWeek !== undefined) {
+      const count = Number(diet.activeDaysPerWeek);
+      if (!Number.isInteger(count) || count < 1 || count > 7) {
+        return { ok: false, error: "Active diet days per week must be between 1 and 7." };
+      }
+    }
+    if (diet.activeDays !== undefined) {
+      if (
+        !Array.isArray(diet.activeDays) ||
+        diet.activeDays.length === 0 ||
+        diet.activeDays.length > 7 ||
+        diet.activeDays.some((item) => typeof item !== "string" || !(item.trim().toLowerCase() in weekdayAliases))
+      ) {
+        return { ok: false, error: "Invalid active diet days." };
+      }
+    }
+  }
+  if (raw.location !== undefined && raw.location !== null) {
+    if (typeof raw.location !== "string" || raw.location.length > 120) {
+      return { ok: false, error: "Invalid location." };
     }
   }
   if (raw.targetZones !== undefined) {

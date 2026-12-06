@@ -1,9 +1,11 @@
 import Link from "next/link";
 import NotificationSetting from "./notification-setting";
 import AuthenticatorSettings from "./authenticator-settings";
+import QuestionnaireSetting from "./questionnaire-setting";
 
 export default function SettingsPage() {
   return <main className="page-shell subpage-shell"><section className="subpage-panel settings-panel"><p className="eyebrow">YOUR SPACE</p><h1>Settings</h1><p className="hero-copy">Make Collective Wellness feel a little more like yours.</p>
+    <div className="settings-card" id="questionnaire"><div className="setting-heading"><span className="setting-icon" aria-hidden="true">✳</span><div><h2>Wellness questionnaire</h2><p>Adjust workout splits, target zones, diet modifications, wearables, and nearby stores.</p></div></div><QuestionnaireSetting /></div>
     <div className="settings-card" id="notifications"><div className="setting-heading"><span className="setting-icon" aria-hidden="true">♧</span><div><h2>Notifications</h2><p>Choose how you’d like to receive updates.</p></div></div><NotificationSetting /></div>
     <div className="settings-card" id="security"><div className="setting-heading"><span className="setting-icon" aria-hidden="true">⌑</span><div><h2>Password management</h2><p>Keep your account credentials up to date.</p></div></div><div className="security-options"><Link className="text-link" href="/sign-in">Change password <span aria-hidden="true">→</span></Link><p>Password changes require a signed-in account and are handled through account recovery.</p></div></div>
     <div className="settings-card" id="authenticator"><div className="setting-heading"><span className="setting-icon" aria-hidden="true">✓</span><div><h2>Authenticator verification</h2><p>Add a second sign-in check with an authenticator app.</p></div></div><AuthenticatorSettings /></div>

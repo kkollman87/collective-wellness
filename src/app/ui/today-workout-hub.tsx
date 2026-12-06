@@ -19,6 +19,7 @@ import {
   loadSyncedCalendarAppointments,
   type CalendarAppointment,
 } from "../../lib/calendar-agenda";
+import { generateWorkoutSplit } from "../../lib/engine";
 import {
   buildCuratedCommunityEvents,
   loadLocalEventRsvps,
@@ -38,8 +39,11 @@ import {
   DEFAULT_MEDITATION_ALARM,
   loadOnboardingProfile,
   normalizeOnboardingProfile,
+  type HabitBaselineKey as OnboardingHabitKey,
+  type OnboardingProfile,
   type OnboardingProfileInput,
 } from "../../lib/onboarding-profile";
+import { useQuestionnaire } from "../../lib/questionnaire-provider";
 
 const MEDITATION_ALARM_KEY = "collective-wellness:meditation-alarm";
 
@@ -58,13 +62,13 @@ const RECOVERY_THEMES = {
 
 export default function TodayWorkoutHub() {
   const { user } = useAuth();
+  const { openQuestionnaire, latestProfile } = useQuestionnaire();
   const userScope = user?.id ?? user?.email ?? null;
 
   const [today, setToday] = useState(() => getLocalCalendarDate());
   const [cycleDate, setCycleDate] = useState(() => getLocalCalendarDate().dateKey);
-  const [workoutDays, setWorkoutDays] = useState<number>(3);
-  const [dailyHabits, setDailyHabits] = useState<HabitBaselineKey[]>(DEFAULT_DAILY_HABITS);
-  const [meditationAlarm, setMeditationAlarm] = useState<string>(DEFAULT_MEDITATION_ALARM);
+  const [hydratedProfile, setHydratedProfile] = useState<OnboardingProfile>(() => normalizeOnboardingProfile(undefined));
+  const [savedAlarmOverride, setSavedAlarmOverride] = useState<string>("");
   const [habitLogs, setHabitLogs] = useState<HabitCheckInRecord[]>([]);
   const [localEvents, setLocalEvents] = useState<CommunityEvent[]>(() =>
     buildCuratedCommunityEvents(getLocalCalendarDate().dateKey),
@@ -78,6 +82,20 @@ export default function TodayWorkoutHub() {
   const habitLogsRef = useRef<HabitCheckInRecord[]>(habitLogs);
   const pendingHabitsRef = useRef<Set<string>>(new Set());
   const userToggledHabitRef = useRef(false);
+
+  // Dynamically regenerate and re-render the dashboard split whenever the questionnaire saves.
+  useEffect(() => {
+    const handleProfileUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<OnboardingProfile>).detail;
+      if (detail) {
+        const normalized = normalizeOnboardingProfile(detail);
+        setHydratedProfile(normalized);
+        setSavedAlarmOverride(normalized.habitBaselines.meditationAlarm || "");
+      }
+    };
+    window.addEventListener("collective-wellness:profile-updated", handleProfileUpdated);
+    return () => window.removeEventListener("collective-wellness:profile-updated", handleProfileUpdated);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -99,12 +117,7 @@ export default function TodayWorkoutHub() {
       const savedAlarm = window.localStorage.getItem(MEDITATION_ALARM_KEY)?.trim() || "";
 
       let resolvedStart = localStart;
-      let resolvedWorkoutDays = localProfile.workoutDays;
-      let resolvedDailyHabits =
-        localProfile.habitBaselines.dailyHabits.length > 0
-          ? localProfile.habitBaselines.dailyHabits
-          : DEFAULT_DAILY_HABITS;
-      let resolvedAlarm = savedAlarm || localProfile.habitBaselines.meditationAlarm || DEFAULT_MEDITATION_ALARM;
+      let resolvedProfile = localProfile;
       let resolvedHabitLogs = localHabits;
       let resolvedEvents = buildCuratedCommunityEvents(currentLocal.dateKey);
       let resolvedRsvps = localRsvps;
@@ -141,14 +154,7 @@ export default function TodayWorkoutHub() {
             saveCycleStartDate(resolvedStart, window.localStorage, userScope);
           }
           if (settings.onboardingProfile) {
-            const normalized = normalizeOnboardingProfile(settings.onboardingProfile);
-            resolvedWorkoutDays = normalized.workoutDays;
-            if (normalized.habitBaselines.dailyHabits.length > 0) {
-              resolvedDailyHabits = normalized.habitBaselines.dailyHabits;
-            }
-            if (!savedAlarm && normalized.habitBaselines.meditationAlarm) {
-              resolvedAlarm = normalized.habitBaselines.meditationAlarm;
-            }
+            resolvedProfile = normalizeOnboardingProfile(settings.onboardingProfile);
           }
         }
 
@@ -173,9 +179,8 @@ export default function TodayWorkoutHub() {
       if (!active || controller.signal.aborted) return;
       setToday(currentLocal);
       setCycleDate(resolvedStart);
-      setWorkoutDays(resolvedWorkoutDays);
-      setDailyHabits(resolvedDailyHabits);
-      setMeditationAlarm(resolvedAlarm);
+      setHydratedProfile(resolvedProfile);
+      setSavedAlarmOverride(savedAlarm);
       if (!userToggledHabitRef.current) {
         habitLogsRef.current = resolvedHabitLogs;
         setHabitLogs(resolvedHabitLogs);
@@ -193,6 +198,19 @@ export default function TodayWorkoutHub() {
       window.clearInterval(timer);
     };
   }, [user, userScope]);
+
+  const effectiveProfile = latestProfile ?? hydratedProfile;
+  const workoutDays = effectiveProfile.workoutDays;
+  const targetZones = effectiveProfile.targetZones;
+  const dietPlan = effectiveProfile.dietPlan;
+  const fastingWindow = effectiveProfile.fastingWindow;
+  const dailyHabits: HabitBaselineKey[] =
+    effectiveProfile.habitBaselines.dailyHabits.length > 0
+      ? (effectiveProfile.habitBaselines.dailyHabits as OnboardingHabitKey[])
+      : DEFAULT_DAILY_HABITS;
+  const meditationAlarm = latestProfile
+    ? latestProfile.habitBaselines.meditationAlarm || DEFAULT_MEDITATION_ALARM
+    : savedAlarmOverride || effectiveProfile.habitBaselines.meditationAlarm || DEFAULT_MEDITATION_ALARM;
 
   async function updateCycleDate(value: string) {
     if (!parseLocalDateKey(value)) return;
@@ -278,12 +296,29 @@ export default function TodayWorkoutHub() {
     [workoutDays, today.mondayFirstDayIndex],
   );
 
+  const generatedSplit = useMemo(
+    () =>
+      generateWorkoutSplit({
+        frequency: workoutDays,
+        targetMuscles: targetZones,
+        experience: "Intermediate",
+      }),
+    [targetZones, workoutDays],
+  );
+
   const todaySlot = schedule.todaySlot;
+  const generatedTodayDay = todaySlot.workoutDayNumber !== null
+    ? generatedSplit.days[todaySlot.workoutDayNumber - 1]
+    : undefined;
   const todayTheme = todaySlot.workoutDayNumber !== null
     ? TRAINING_THEMES[(todaySlot.workoutDayNumber - 1) % TRAINING_THEMES.length]
     : todaySlot.mondayFirstIndex >= 5
       ? RECOVERY_THEMES.weekend
       : RECOVERY_THEMES.midweek;
+  const todayFocusLine =
+    todaySlot.workoutDayNumber !== null && targetZones.length > 0 && generatedTodayDay?.focusAreas.length
+      ? `Target focus: ${generatedTodayDay.focusAreas.join(", ")}`
+      : todayTheme.focus;
 
   const formattedDate = useMemo(
     () => formatLocalDateDisplay(today.date, undefined, today.timeZone),
@@ -315,6 +350,10 @@ export default function TodayWorkoutHub() {
     [calendarAppointments, eventRsvps, localEvents, meditationAlarm, today.dateKey, todaySlot.isRest, todayTheme.title],
   );
 
+  const dietSummaryLabel = dietPlan.style === "Intermittent Fasting" && fastingWindow !== "Standard"
+    ? `${fastingWindow} Fasting · ${dietPlan.activeDaysPerWeek}d/wk`
+    : `${dietPlan.style} · ${dietPlan.activeDaysPerWeek}d/wk`;
+
   return (
     <section className="today-workout-hub today-hub-compact" aria-label="Today Hub" data-testid="today-workout-hub">
       <header className="today-hub-head">
@@ -336,6 +375,14 @@ export default function TodayWorkoutHub() {
               <small>10 min daily alarm</small>
             </span>
           </Link>
+          <button
+            type="button"
+            className="secondary-button today-hub-quiz-btn"
+            data-testid="today-hub-questionnaire-button"
+            onClick={openQuestionnaire}
+          >
+            Customize plan ✳
+          </button>
           <Link className="primary-link today-hub-cta" href="/fitness">
             Start workout <span aria-hidden="true">↗</span>
           </Link>
@@ -346,7 +393,7 @@ export default function TodayWorkoutHub() {
         {/* Card 1: Today's Workout */}
         <section className="today-hub-tile today-workout-tile" aria-label="Today's workout" data-testid="today-workout-card">
           <div className="today-tile-head">
-            <span className="eyebrow">TODAY’S WORKOUT</span>
+            <span className="eyebrow">TODAY’S WORKOUT · {workoutDays}D SPLIT</span>
             <Link className="today-tile-link" href="/fitness">
               Open plan →
             </Link>
@@ -358,7 +405,7 @@ export default function TodayWorkoutHub() {
               {todaySlot.workoutDayNumber !== null ? `DAY ${todaySlot.workoutDayNumber} · TODAY’S SPLIT` : "TODAY’S RECOVERY"}
             </span>
             <h2>{todayTheme.title}</h2>
-            <p>{todayTheme.focus}</p>
+            <p>{todayFocusLine}</p>
           </div>
 
           <div className="workout-week" aria-label="Weekly workout split" data-testid="today-weekly-strip">
@@ -408,9 +455,12 @@ export default function TodayWorkoutHub() {
             ))}
           </ul>
 
-          <div className="today-tile-foot">
+          <div className="today-tile-foot today-habits-foot">
+            <span className="today-diet-pill" data-testid="today-diet-badge" title={`Active days: ${dietPlan.activeDays.join(", ")}`}>
+              {dietSummaryLabel}
+            </span>
             <Link className="today-tile-link" href="/habits">
-              Manage streaks &amp; meditation →
+              Manage streaks →
             </Link>
           </div>
         </section>

@@ -1,11 +1,15 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import personas from "../fixtures/personas.json";
+import { discoverNearbyGroceryStores } from "../../src/lib/grocery-discovery";
 import {
+  DIET_STYLES,
+  HARDWARE_OPTIONS,
   loadOnboardingProfile,
   normalizeOnboardingProfile,
   onboardingProfileStorageKey,
   personaToOnboardingProfile,
   saveOnboardingProfile,
+  TARGET_ZONES,
   validateOnboardingProfileInput,
   type OnboardingProfile,
   type Persona,
@@ -471,5 +475,58 @@ describe("onboarding profile schema and atomic settings persistence", () => {
         )
       ).status,
     ).toBe(401);
+  });
+
+  test("validates diet style switching, weekly active days, specific weekdays, and location-based grocery discovery", async () => {
+    expect(TARGET_ZONES).toHaveLength(12);
+    expect(HARDWARE_OPTIONS.length).toBeGreaterThanOrEqual(11);
+    expect(DIET_STYLES).toContain("Intermittent Fasting");
+    expect(DIET_STYLES).toContain("Mediterranean");
+
+    const discoveredSF = discoverNearbyGroceryStores("94107");
+    expect(discoveredSF.regionLabel).toBe("West Coast");
+    expect(discoveredSF.stores.map((s) => s.name)).toContain("Trader Joe's");
+    expect(discoveredSF.stores.map((s) => s.name)).toContain("Sprouts");
+
+    const discoveredATL = discoverNearbyGroceryStores("Atlanta");
+    expect(discoveredATL.regionLabel).toBe("Southeast");
+    expect(discoveredATL.stores.map((s) => s.name)).toContain("Publix");
+
+    const customPayload = {
+      workoutDays: 5,
+      targetZones: ["Chest", "Shoulders", "Glutes", "Core"],
+      hardware: ["Garmin Connect", "Oura Ring"],
+      fastingWindow: "Standard",
+      dietPlan: {
+        style: "Mediterranean",
+        activeDaysPerWeek: 4,
+        activeDays: ["Mon", "Tue", "Thu", "Sat"],
+      },
+      location: "Atlanta",
+      groceryBudget: "Moderate",
+      groceryStores: discoveredATL.stores.map((s) => s.name),
+    };
+
+    const res = await PATCH(
+      new Request("http://localhost/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ onboardingProfile: customPayload, expectedVersion: 0 }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    const saved = await res.json() as { onboardingProfile: OnboardingProfile };
+    expect(saved.onboardingProfile.dietPlan).toEqual({
+      style: "Mediterranean",
+      activeDaysPerWeek: 4,
+      activeDays: ["Mon", "Tue", "Thu", "Sat"],
+    });
+    expect(saved.onboardingProfile.location).toBe("Atlanta");
+    expect(saved.onboardingProfile.groceryStores).toContain("Publix");
+
+    // Reject invalid diet style and invalid active days.
+    expect(validateOnboardingProfileInput({ dietPlan: { style: "Lunar" } }).ok).toBe(false);
+    expect(validateOnboardingProfileInput({ dietPlan: { activeDaysPerWeek: 9 } }).ok).toBe(false);
+    expect(validateOnboardingProfileInput({ dietPlan: { activeDays: ["Funday"] } }).ok).toBe(false);
   });
 });
