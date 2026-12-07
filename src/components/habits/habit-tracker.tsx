@@ -4,8 +4,13 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../../lib/auth-provider";
 import {
+  buildHabitCompletionLookup,
   calculateAllHabitStreaks,
+  calculateMonthlyHabitSummary,
   deduplicateHabitLogs,
+  formatDateKeyLong,
+  formatWeekRangeLabel,
+  getCurrentWeekDays,
   getZonedDateKey,
   loadLocalHabitLogs,
   saveLocalHabitLogs,
@@ -108,6 +113,42 @@ export default function HabitTracker() {
   }, [ready, timezone, userScope]);
 
   const streaks = useMemo(() => calculateAllHabitStreaks(logs, todayKey), [logs, todayKey]);
+  const weekDays = useMemo(() => getCurrentWeekDays(todayKey), [todayKey]);
+  const weekRangeLabel = useMemo(() => formatWeekRangeLabel(weekDays), [weekDays]);
+  const formattedTodayLong = useMemo(() => formatDateKeyLong(todayKey), [todayKey]);
+  const completionLookup = useMemo(() => buildHabitCompletionLookup(logs), [logs]);
+  const monthlySummary = useMemo(() => calculateMonthlyHabitSummary(logs, todayKey), [logs, todayKey]);
+  const monthlyByHabit = useMemo(() => {
+    const map = new Map<HabitBaselineKey, { completedDaysInMonth: number; daysInMonth: number; completionRate: number }>();
+    for (const item of monthlySummary.perHabit) {
+      map.set(item.habitKey, item);
+    }
+    return map;
+  }, [monthlySummary]);
+
+  const todayWeekEntry = useMemo(
+    () => weekDays.find((day) => day.isToday) ?? weekDays[0],
+    [weekDays],
+  );
+  const completedTodayCount = useMemo(
+    () => streaks.filter((item) => item.completedToday).length,
+    [streaks],
+  );
+  const todayCompletionPercent = streaks.length > 0 ? Math.round((completedTodayCount / streaks.length) * 100) : 0;
+
+  const weeklyStats = useMemo(() => {
+    let completed = 0;
+    const total = streaks.length * weekDays.length;
+    for (const habit of streaks) {
+      for (const day of weekDays) {
+        if (completionLookup.has(`${habit.habitKey}:${day.dateKey}`)) {
+          completed += 1;
+        }
+      }
+    }
+    return { completed, total };
+  }, [completionLookup, streaks, weekDays]);
+
   const todayMeditations = useMemo(() => dailyMeditations(todayKey), [todayKey]);
   const featuredMeditation = todayMeditations[0];
 
@@ -117,17 +158,25 @@ export default function HabitTracker() {
       : [timezone, ...TIMEZONE_OPTIONS];
   }, [timezone]);
 
+  const broadcastHabitsUpdate = useCallback((nextLogs: HabitCheckInRecord[]) => {
+    try {
+      window.dispatchEvent(new CustomEvent("collective-wellness:habits-updated", { detail: nextLogs }));
+    } catch {
+      /* ignore non-browser event errors */
+    }
+  }, []);
+
   const recordCheckIn = useCallback(
-    async (habitKey: HabitBaselineKey, completed: boolean) => {
-      const lockKey = `${habitKey}:${todayKey}`;
+    async (habitKey: HabitBaselineKey, targetDate: string, completed: boolean) => {
+      const lockKey = `${habitKey}:${targetDate}`;
       if (pendingHabitsRef.current.has(lockKey)) return;
 
-      const existingToday = logsRef.current.find(
-        (entry) => entry.habitKey === habitKey && entry.localDate === todayKey,
+      const existing = logsRef.current.find(
+        (entry) => entry.habitKey === habitKey && entry.localDate === targetDate,
       );
-      if (completed && existingToday?.completed) {
+      if (completed && existing?.completed) {
         setStatusWarning(false);
-        setStatusMessage(`Already checked in for ${todayKey} (no duplicate recorded).`);
+        setStatusMessage(`Already checked in for ${targetDate} (no duplicate recorded).`);
         return;
       }
 
@@ -137,7 +186,7 @@ export default function HabitTracker() {
 
       const optimisticRecord: HabitCheckInRecord = {
         habitKey,
-        localDate: todayKey,
+        localDate: targetDate,
         completed,
         updatedAt: new Date().toISOString(),
       };
@@ -145,10 +194,11 @@ export default function HabitTracker() {
       const nextLocal = saveLocalHabitLogs([...logsRef.current, optimisticRecord], localStorage, userScope);
       logsRef.current = nextLocal;
       setLogs(nextLocal);
+      broadcastHabitsUpdate(nextLocal);
 
       try {
         if (!userScope) {
-          setStatusMessage(completed ? `Checked in for ${todayKey}.` : `Check-in cleared for ${todayKey}.`);
+          setStatusMessage(completed ? `Checked in for ${targetDate}.` : `Check-in cleared for ${targetDate}.`);
           return;
         }
 
@@ -158,7 +208,7 @@ export default function HabitTracker() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             habitKey,
-            localDate: todayKey,
+            localDate: targetDate,
             completed,
             timezone,
           }),
@@ -178,13 +228,14 @@ export default function HabitTracker() {
           const persisted = saveLocalHabitLogs(data.logs, localStorage, userScope);
           logsRef.current = persisted;
           setLogs(persisted);
+          broadcastHabitsUpdate(persisted);
         }
         setStatusMessage(
           data.deduplicated
-            ? `Already checked in for ${todayKey} (no duplicate recorded).`
+            ? `Already checked in for ${targetDate} (no duplicate recorded).`
             : completed
-              ? `Check-in synced for ${todayKey}.`
-              : `Check-in updated for ${todayKey}.`,
+              ? `Check-in synced for ${targetDate}.`
+              : `Check-in updated for ${targetDate}.`,
         );
       } catch {
         if (mountedRef.current) {
@@ -195,7 +246,7 @@ export default function HabitTracker() {
         pendingHabitsRef.current.delete(lockKey);
       }
     },
-    [timezone, todayKey, userScope],
+    [broadcastHabitsUpdate, timezone, userScope],
   );
 
   function handleTimezoneChange(nextTz: string) {
@@ -211,7 +262,7 @@ export default function HabitTracker() {
         <p className="eyebrow">HABITS</p>
         <h1>Build a rhythm that lasts.</h1>
         <p className="hero-copy">
-          Timezone-accurate daily check-ins, deduplicated streaks, and your daily 10-minute guided meditation in one place.
+          Check off today&apos;s habits, track your full Monday–Sunday week at a glance, and monitor monthly momentum with automatic streaks.
         </p>
 
         <div className="habit-top-bar">
@@ -239,52 +290,261 @@ export default function HabitTracker() {
           </p>
         )}
 
-        <div className="habit-streak-list" data-testid="habit-streak-list">
-          {streaks.map((item) => (
-            <article
-              key={item.habitKey}
-              className="habit-streak-card"
-              data-testid={`habit-card-${item.habitKey}`}
-              aria-labelledby={`habit-title-${item.habitKey}`}
-            >
-              <div className="habit-card-head">
-                <label className="habit-check-label">
-                  <input
-                    type="checkbox"
-                    checked={item.completedToday}
-                    aria-label={`Check in ${item.label}`}
-                    onChange={(event) => void recordCheckIn(item.habitKey, event.target.checked)}
-                  />
-                  <span>
-                    <strong id={`habit-title-${item.habitKey}`}>{item.label}</strong>
-                    <small>{item.completedToday ? "Completed today" : "Pending for today"}</small>
-                  </span>
-                </label>
+        {/* Dedicated Window 1: Today's Habits prominently above the 7-day weekly grid */}
+        <section
+          className="habit-window habit-today-window"
+          aria-label="Today's habits"
+          data-testid="today-habits-window"
+        >
+          <div className="habit-window-head">
+            <div>
+              <p className="eyebrow">TODAY&apos;S HABITS · {todayWeekEntry.weekdayName.toUpperCase()}</p>
+              <h2 data-testid="today-habits-heading">{formattedTodayLong}</h2>
+            </div>
+            <div className="habit-today-summary">
+              <span className="habit-count-pill" data-testid="today-window-count" aria-live="polite">
+                {completedTodayCount} / {streaks.length} done today
+              </span>
+              <span className="habit-sub-pill">{todayCompletionPercent}%</span>
+            </div>
+          </div>
 
-                <div className="habit-streak-badges" aria-live="polite">
-                  <span className="streak-pill" data-testid={`streak-current-${item.habitKey}`}>
-                    {item.currentStreak} day streak
-                  </span>
-                  <small data-testid={`streak-best-${item.habitKey}`}>Best: {item.longestStreak}</small>
-                </div>
+          <div
+            className="habit-progress-track"
+            role="progressbar"
+            aria-label="Today's habit completion progress"
+            aria-valuemin={0}
+            aria-valuemax={streaks.length}
+            aria-valuenow={completedTodayCount}
+          >
+            <span className="habit-progress-fill" style={{ width: `${todayCompletionPercent}%` }} />
+          </div>
+
+          <div className="habit-today-list" data-testid="habit-streak-list">
+            {streaks.map((item) => {
+              const monthlyItem = monthlyByHabit.get(item.habitKey);
+              return (
+                <article
+                  key={item.habitKey}
+                  className={item.completedToday ? "habit-today-item done" : "habit-today-item"}
+                  data-testid={`habit-card-${item.habitKey}`}
+                  aria-labelledby={`habit-title-${item.habitKey}`}
+                >
+                  <label className="habit-check-label">
+                    <input
+                      type="checkbox"
+                      checked={item.completedToday}
+                      aria-label={`Check in ${item.label}`}
+                      onChange={(event) => void recordCheckIn(item.habitKey, todayKey, event.target.checked)}
+                    />
+                    <span>
+                      <strong id={`habit-title-${item.habitKey}`}>{item.label}</strong>
+                      <small>{item.completedToday ? "Completed today" : "Pending for today"}</small>
+                    </span>
+                  </label>
+
+                  <div className="habit-streak-badges" aria-live="polite">
+                    <span className="streak-pill" data-testid={`streak-current-${item.habitKey}`}>
+                      {item.currentStreak} day streak
+                    </span>
+                    <small data-testid={`streak-best-${item.habitKey}`}>
+                      Best: {item.longestStreak} · {monthlyItem?.completedDaysInMonth ?? 0}/{monthlySummary.daysInMonth} mo
+                    </small>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Dedicated Window 2: Interactive 7-Day Monday–Sunday Habits Grid */}
+        <section
+          className="habit-window habit-weekly-window"
+          aria-label="Weekly 7-day habits grid"
+          data-testid="habit-weekly-grid-window"
+        >
+          <div className="habit-window-head">
+            <div>
+              <p className="eyebrow">WEEKLY 7-DAY GRID · MONDAY – SUNDAY</p>
+              <h2>Weekly habit check-off matrix</h2>
+              <p className="group-hint">
+                Toggle any day across the week. Today&apos;s local column ({todayWeekEntry.weekdayName}) is highlighted.
+              </p>
+            </div>
+            <div className="habit-today-summary">
+              <span className="habit-range-pill" data-testid="habit-week-range">{weekRangeLabel}</span>
+              <span className="habit-count-pill" data-testid="habit-week-total" aria-live="polite">
+                {weeklyStats.completed} / {weeklyStats.total} week
+              </span>
+            </div>
+          </div>
+
+          <div className="habit-week-grid" data-testid="habit-weekly-grid">
+            <div className="habit-week-grid-head" role="row">
+              <div className="habit-grid-corner" role="columnheader">
+                <span>Habit</span>
               </div>
-
-              <div className="habit-week-dots" role="list" aria-label={`Last 7 days for ${item.label}`}>
-                {item.last7Days.map((day) => (
-                  <span
+              <div className="habit-grid-days-head">
+                {weekDays.map((day) => (
+                  <div
                     key={day.dateKey}
-                    role="listitem"
-                    title={`${day.dateKey}: ${day.completed ? "Completed" : "Missed"}`}
-                    aria-label={`${day.dateKey}: ${day.completed ? "Completed" : "Not completed"}`}
-                    className={day.completed ? "habit-dot done" : "habit-dot"}
+                    role="columnheader"
+                    className={day.isToday ? "habit-grid-day-head is-today" : "habit-grid-day-head"}
+                    data-testid={`habit-grid-col-${day.weekdayName.toLowerCase()}`}
+                    data-date={day.dateKey}
+                    data-today={day.isToday ? "true" : "false"}
+                    aria-current={day.isToday ? "date" : undefined}
                   >
-                    {day.dateKey.slice(8)}
-                  </span>
+                    <span className="habit-day-short">{day.shortName}</span>
+                    <strong className="habit-day-num">{day.dayOfMonth}</strong>
+                    {day.isToday && (
+                      <span className="habit-today-col-pill" data-testid="habit-grid-today-pill">
+                        Today
+                      </span>
+                    )}
+                  </div>
                 ))}
               </div>
-            </article>
-          ))}
-        </div>
+            </div>
+
+            {streaks.map((item) => {
+              const monthlyItem = monthlyByHabit.get(item.habitKey);
+              return (
+                <div
+                  key={item.habitKey}
+                  className="habit-week-grid-row"
+                  data-testid={`habit-grid-row-${item.habitKey}`}
+                >
+                  <div className="habit-grid-habit-cell">
+                    <strong>{item.label}</strong>
+                    <small>
+                      {item.currentStreak}d streak · {monthlyItem?.completedDaysInMonth ?? 0}/{monthlySummary.daysInMonth} mo
+                    </small>
+                  </div>
+
+                  <div
+                    className="habit-grid-days-cells"
+                    role="list"
+                    aria-label={`Last 7 days for ${item.label}`}
+                  >
+                    {weekDays.map((day) => {
+                      const isChecked = completionLookup.has(`${item.habitKey}:${day.dateKey}`);
+                      const cellClass = [
+                        "habit-grid-cell",
+                        day.isToday ? "is-today" : "",
+                        day.isFuture ? "is-future" : "",
+                        isChecked ? "is-done" : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ");
+
+                      return (
+                        <div
+                          key={day.dateKey}
+                          role="listitem"
+                          className={cellClass}
+                          data-today={day.isToday ? "true" : "false"}
+                          data-date={day.dateKey}
+                        >
+                          <button
+                            type="button"
+                            className={isChecked ? "habit-grid-toggle checked" : "habit-grid-toggle"}
+                            aria-pressed={isChecked}
+                            disabled={day.isFuture}
+                            aria-label={
+                              day.isFuture
+                                ? `${item.label} for ${day.weekdayName} (${day.dateKey}) — upcoming day`
+                                : `${isChecked ? "Uncheck" : "Check off"} ${item.label} for ${day.weekdayName} (${day.dateKey})`
+                            }
+                            title={
+                              day.isFuture
+                                ? `${item.label} · ${day.weekdayName} ${day.dateKey}: Upcoming`
+                                : `${item.label} · ${day.weekdayName} ${day.dateKey}: ${isChecked ? "Completed" : "Not completed"}`
+                            }
+                            data-testid={`habit-grid-toggle-${item.habitKey}-${day.weekdayName.toLowerCase()}`}
+                            data-date={day.dateKey}
+                            data-today={day.isToday ? "true" : "false"}
+                            onClick={() => void recordCheckIn(item.habitKey, day.dateKey, !isChecked)}
+                          >
+                            <span aria-hidden="true">{isChecked ? "✓" : ""}</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Dedicated Window 3: Monthly Count Tracker */}
+        <section
+          className="habit-window habit-monthly-window"
+          aria-label="Monthly habit count tracker"
+          data-testid="habit-monthly-tracker"
+        >
+          <div className="habit-window-head">
+            <div>
+              <p className="eyebrow">MONTHLY COUNT TRACKER</p>
+              <h2 data-testid="monthly-tracker-month">{monthlySummary.monthLabel}</h2>
+              <p className="group-hint">
+                Total completed habit check-ins recorded in {monthlySummary.monthLabel}, synced to this device and your profile.
+              </p>
+            </div>
+            <div className="habit-monthly-kpis" aria-live="polite">
+              <div className="habit-kpi-box">
+                <strong data-testid="monthly-total-count">{monthlySummary.totalCompletions}</strong>
+                <span>Monthly check-ins</span>
+              </div>
+              <div className="habit-kpi-box">
+                <strong data-testid="monthly-active-days">
+                  {monthlySummary.activeDaysCount}/{monthlySummary.daysInMonth}
+                </strong>
+                <span>Active days</span>
+              </div>
+              <div className="habit-kpi-box">
+                <strong data-testid="monthly-completion-rate">{monthlySummary.completionRate}%</strong>
+                <span>Month progress</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="habit-monthly-list">
+            {monthlySummary.perHabit.map((entry) => {
+              const streakInfo = streaks.find((s) => s.habitKey === entry.habitKey);
+              return (
+                <div
+                  key={entry.habitKey}
+                  className="habit-monthly-row"
+                  data-testid={`monthly-habit-row-${entry.habitKey}`}
+                >
+                  <div className="habit-monthly-row-head">
+                    <strong>{entry.label}</strong>
+                    <div className="habit-monthly-row-meta">
+                      <span className="habit-monthly-count" data-testid={`monthly-count-${entry.habitKey}`}>
+                        {entry.completedDaysInMonth} / {entry.daysInMonth} days
+                      </span>
+                      <small>
+                        Streak: {streakInfo?.currentStreak ?? 0}d · Best: {streakInfo?.longestStreak ?? 0}d
+                      </small>
+                    </div>
+                  </div>
+                  <div
+                    className="habit-progress-track compact"
+                    role="progressbar"
+                    aria-label={`${entry.label} monthly count`}
+                    aria-valuemin={0}
+                    aria-valuemax={entry.daysInMonth}
+                    aria-valuenow={entry.completedDaysInMonth}
+                  >
+                    <span className="habit-progress-fill" style={{ width: `${entry.completionRate}%` }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
 
         {featuredMeditation && (
           <section className="onboarding-group habit-meditation-card" aria-label="Daily 10-minute meditation">
@@ -321,7 +581,7 @@ export default function HabitTracker() {
               <button
                 type="button"
                 className="primary-link"
-                onClick={() => void recordCheckIn("meditation", true)}
+                onClick={() => void recordCheckIn("meditation", todayKey, true)}
               >
                 Mark 10-min meditation complete <span aria-hidden="true">✓</span>
               </button>

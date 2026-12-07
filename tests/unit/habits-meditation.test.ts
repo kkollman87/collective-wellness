@@ -2,13 +2,16 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   addDaysToDateKey,
   calculateHabitStreak,
+  calculateMonthlyHabitSummary,
   dateKeyDifferenceInDays,
   deduplicateHabitLogs,
+  getCurrentWeekDays,
   getZonedDateKey,
   loadLocalHabitLogs,
   saveLocalHabitLogs,
   validateHabitCheckInInput,
   type HabitCheckInRecord,
+  type HabitMonthlySummary,
   type HabitStreakSummary,
 } from "../../src/lib/habits";
 import {
@@ -287,5 +290,91 @@ describe("daily 10-minute meditation player links and timezone-safe habit streak
     };
     expect(loadLocalHabitLogs(brokenStorage, "user-1")).toEqual([]);
     expect(saveLocalHabitLogs(leapLogs, brokenStorage, "user-1")).toHaveLength(3);
+  });
+
+  test("builds Monday-through-Sunday week grid, highlights today's local day, and computes monthly counts accurately", async () => {
+    // Wednesday 2026-12-09 -> Monday 2026-12-07 through Sunday 2026-12-13.
+    const wedWeek = getCurrentWeekDays("2026-12-09");
+    expect(wedWeek.map((d) => d.weekdayName)).toEqual([
+      "Monday",
+      "Tuesday",
+      "Wednesday",
+      "Thursday",
+      "Friday",
+      "Saturday",
+      "Sunday",
+    ]);
+    expect(wedWeek.map((d) => d.dateKey)).toEqual([
+      "2026-12-07",
+      "2026-12-08",
+      "2026-12-09",
+      "2026-12-10",
+      "2026-12-11",
+      "2026-12-12",
+      "2026-12-13",
+    ]);
+    expect(wedWeek.filter((d) => d.isToday).map((d) => d.weekdayName)).toEqual(["Wednesday"]);
+    expect(wedWeek[0].isPast).toBe(true);
+    expect(wedWeek[6].isFuture).toBe(true);
+
+    // Sunday 2026-12-06 -> spans cross-month Monday 2026-11-30 through Sunday 2026-12-06.
+    const sunWeek = getCurrentWeekDays("2026-12-06");
+    expect(sunWeek[0].dateKey).toBe("2026-11-30");
+    expect(sunWeek[6].dateKey).toBe("2026-12-06");
+    expect(sunWeek[6].isToday).toBe(true);
+
+    // Monthly summary counts only completed logs in the current month (YYYY-MM), deduplicated.
+    const logs: HabitCheckInRecord[] = [
+      { habitKey: "meditation", localDate: "2026-11-30", completed: true, updatedAt: "2026-11-30T10:00:00Z" },
+      { habitKey: "meditation", localDate: "2026-12-07", completed: true, updatedAt: "2026-12-07T08:00:00Z" },
+      { habitKey: "meditation", localDate: "2026-12-07", completed: true, updatedAt: "2026-12-07T18:00:00Z" },
+      { habitKey: "meditation", localDate: "2026-12-08", completed: true, updatedAt: "2026-12-08T08:00:00Z" },
+      { habitKey: "meditation", localDate: "2026-12-09", completed: true, updatedAt: "2026-12-09T08:00:00Z" },
+      { habitKey: "hydration", localDate: "2026-12-08", completed: true, updatedAt: "2026-12-08T09:00:00Z" },
+      { habitKey: "hydration", localDate: "2026-12-09", completed: false, updatedAt: "2026-12-09T09:00:00Z" },
+    ];
+    const monthly = calculateMonthlyHabitSummary(logs, "2026-12-09");
+    expect(monthly.monthKey).toBe("2026-12");
+    expect(monthly.daysInMonth).toBe(31);
+    expect(monthly.totalCompletions).toBe(4);
+    expect(monthly.activeDaysCount).toBe(3);
+    expect(monthly.perHabit.find((h) => h.habitKey === "meditation")?.completedDaysInMonth).toBe(3);
+    expect(monthly.perHabit.find((h) => h.habitKey === "hydration")?.completedDaysInMonth).toBe(1);
+
+    // API allows toggling any day within the current Mon-Sun week and returns monthlySummary + streaks.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-09T14:00:00.000Z")); // Wednesday UTC
+    const monRes = await POST(
+      new Request("http://localhost/api/habits", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ habitKey: "hydration", localDate: "2026-12-07", completed: true, timezone: "UTC" }),
+      }),
+    );
+    expect(monRes.status).toBe(200);
+    const tueRes = await POST(
+      new Request("http://localhost/api/habits", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ habitKey: "hydration", localDate: "2026-12-08", completed: true, timezone: "UTC" }),
+      }),
+    );
+    expect(tueRes.status).toBe(200);
+    const wedRes = await POST(
+      new Request("http://localhost/api/habits", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ habitKey: "hydration", localDate: "2026-12-09", completed: true, timezone: "UTC" }),
+      }),
+    );
+    expect(wedRes.status).toBe(200);
+    const wedBody = await wedRes.json() as { streaks: HabitStreakSummary[]; monthlySummary: HabitMonthlySummary };
+    expect(wedBody.streaks.find((item) => item.habitKey === "hydration")?.currentStreak).toBe(3);
+    expect(wedBody.monthlySummary.totalCompletions).toBe(3);
+
+    // Past days in the week and +1 day skew are accepted, while future dates beyond +1 day are rejected.
+    expect(validateHabitCheckInInput({ habitKey: "hydration", localDate: "2026-12-07", timezone: "UTC" }).ok).toBe(true);
+    expect(validateHabitCheckInInput({ habitKey: "hydration", localDate: "2026-12-10", timezone: "UTC" }).ok).toBe(true);
+    expect(validateHabitCheckInInput({ habitKey: "hydration", localDate: "2026-12-12", timezone: "UTC" }).ok).toBe(false);
   });
 });

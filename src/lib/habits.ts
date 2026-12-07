@@ -15,6 +15,48 @@ export type HabitCheckInRecord = {
   updatedAt?: string | null;
 };
 
+export const HABIT_WEEKDAY_NAMES = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
+] as const;
+
+export type HabitWeekDay = {
+  dateKey: string;
+  weekdayIndex: number; // 0 = Monday .. 6 = Sunday
+  weekdayName: (typeof HABIT_WEEKDAY_NAMES)[number];
+  shortName: string;
+  dayOfMonth: string;
+  isToday: boolean;
+  isPast: boolean;
+  isFuture: boolean;
+};
+
+export type HabitMonthlyItemSummary = {
+  habitKey: HabitBaselineKey;
+  label: string;
+  completedDaysInMonth: number;
+  daysInMonth: number;
+  completionRate: number;
+};
+
+export type HabitMonthlySummary = {
+  monthKey: string;
+  monthLabel: string;
+  daysInMonth: number;
+  daysElapsedInMonth: number;
+  totalCompletions: number;
+  possibleCompletionsSoFar: number;
+  possibleCompletionsMonth: number;
+  completionRate: number;
+  activeDaysCount: number;
+  perHabit: HabitMonthlyItemSummary[];
+};
+
 export type HabitStreakSummary = {
   habitKey: HabitBaselineKey;
   label: string;
@@ -84,6 +126,137 @@ export function addDaysToDateKey(dateKey: string, deltaDays: number): string {
   const m = String(utc.getUTCMonth() + 1).padStart(2, "0");
   const d = String(utc.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
+}
+
+/**
+ * Returns the 7 calendar days covering Monday through Sunday for the week containing `todayKey`.
+ * Pure UTC date arithmetic ensures DST transitions never duplicate or skip a weekday.
+ */
+export function getCurrentWeekDays(todayKey: string): HabitWeekDay[] {
+  const match = DATE_KEY_PATTERN.exec(todayKey);
+  if (!match) throw new Error(`Invalid date key: "${todayKey}"`);
+  const utcDate = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  const mondayOffset = (utcDate.getUTCDay() + 6) % 7;
+  const mondayKey = addDaysToDateKey(todayKey, -mondayOffset);
+
+  return HABIT_WEEKDAY_NAMES.map((weekdayName, weekdayIndex) => {
+    const dateKey = addDaysToDateKey(mondayKey, weekdayIndex);
+    return {
+      dateKey,
+      weekdayIndex,
+      weekdayName,
+      shortName: weekdayName.slice(0, 3),
+      dayOfMonth: String(Number(dateKey.slice(8, 10))),
+      isToday: dateKey === todayKey,
+      isPast: dateKey < todayKey,
+      isFuture: dateKey > todayKey,
+    };
+  });
+}
+
+export function formatDateKeyLong(dateKey: string, locale = "en-US"): string {
+  const match = DATE_KEY_PATTERN.exec(dateKey);
+  if (!match) return dateKey;
+  const utcMidday = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12, 0, 0));
+  return new Intl.DateTimeFormat(locale, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(utcMidday);
+}
+
+export function formatWeekRangeLabel(weekDays: readonly HabitWeekDay[], locale = "en-US"): string {
+  if (weekDays.length === 0) return "";
+  const first = weekDays[0].dateKey;
+  const last = weekDays[weekDays.length - 1].dateKey;
+  const firstMatch = DATE_KEY_PATTERN.exec(first);
+  const lastMatch = DATE_KEY_PATTERN.exec(last);
+  if (!firstMatch || !lastMatch) return `${first} – ${last}`;
+  const firstDate = new Date(Date.UTC(Number(firstMatch[1]), Number(firstMatch[2]) - 1, Number(firstMatch[3]), 12, 0, 0));
+  const lastDate = new Date(Date.UTC(Number(lastMatch[1]), Number(lastMatch[2]) - 1, Number(lastMatch[3]), 12, 0, 0));
+  const shortFmt = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", timeZone: "UTC" });
+  return `${shortFmt.format(firstDate)} – ${shortFmt.format(lastDate)}, ${lastMatch[1]}`;
+}
+
+export function buildHabitCompletionLookup(logs: readonly HabitCheckInRecord[]): Set<string> {
+  const completed = new Set<string>();
+  for (const log of deduplicateHabitLogs(logs)) {
+    if (log.completed) {
+      completed.add(`${log.habitKey}:${log.localDate}`);
+    }
+  }
+  return completed;
+}
+
+/**
+ * Computes monthly habit check-in counts for the calendar month of `todayKey` (`YYYY-MM`).
+ */
+export function calculateMonthlyHabitSummary(
+  logs: readonly HabitCheckInRecord[],
+  todayKey: string,
+  habitKeys: readonly HabitBaselineKey[] = HABIT_BASELINE_KEYS,
+  locale = "en-US",
+): HabitMonthlySummary {
+  const match = DATE_KEY_PATTERN.exec(todayKey);
+  if (!match) throw new Error(`Invalid date key: "${todayKey}"`);
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const daysElapsedInMonth = Number(match[3]);
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const monthKey = `${match[1]}-${match[2]}`;
+  const monthLabel = new Intl.DateTimeFormat(locale, {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(year, month - 1, 15, 12, 0, 0)));
+
+  const deduped = deduplicateHabitLogs(logs);
+  const perHabitDateSets = new Map<HabitBaselineKey, Set<string>>();
+  for (const key of habitKeys) {
+    perHabitDateSets.set(key, new Set<string>());
+  }
+  const activeDays = new Set<string>();
+
+  for (const log of deduped) {
+    if (!log.completed || !log.localDate.startsWith(monthKey)) continue;
+    const habitSet = perHabitDateSets.get(log.habitKey);
+    if (!habitSet) continue;
+    habitSet.add(log.localDate);
+    activeDays.add(log.localDate);
+  }
+
+  const perHabit: HabitMonthlyItemSummary[] = habitKeys.map((habitKey) => {
+    const completedDaysInMonth = perHabitDateSets.get(habitKey)?.size ?? 0;
+    const completionRate = daysInMonth > 0 ? Math.min(100, Math.round((completedDaysInMonth / daysInMonth) * 100)) : 0;
+    return {
+      habitKey,
+      label: HABIT_BASELINE_LABELS[habitKey],
+      completedDaysInMonth,
+      daysInMonth,
+      completionRate,
+    };
+  });
+
+  const totalCompletions = perHabit.reduce((sum, item) => sum + item.completedDaysInMonth, 0);
+  const possibleCompletionsSoFar = habitKeys.length * Math.max(1, daysElapsedInMonth);
+  const possibleCompletionsMonth = habitKeys.length * daysInMonth;
+  const completionRate =
+    possibleCompletionsMonth > 0 ? Math.min(100, Math.round((totalCompletions / possibleCompletionsMonth) * 100)) : 0;
+
+  return {
+    monthKey,
+    monthLabel,
+    daysInMonth,
+    daysElapsedInMonth,
+    totalCompletions,
+    possibleCompletionsSoFar,
+    possibleCompletionsMonth,
+    completionRate,
+    activeDaysCount: activeDays.size,
+    perHabit,
+  };
 }
 
 function parseTimestampMs(value?: string | null): number {

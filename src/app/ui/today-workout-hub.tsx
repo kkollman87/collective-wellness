@@ -106,13 +106,23 @@ export default function TodayWorkoutHub() {
         setSavedAlarmOverride(detail);
       }
     };
+    const handleHabitsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<HabitCheckInRecord[]>).detail;
+      if (Array.isArray(detail)) {
+        const deduped = deduplicateHabitLogs(detail);
+        habitLogsRef.current = deduped;
+        setHabitLogs(deduped);
+      }
+    };
     window.addEventListener("collective-wellness:profile-updated", handleProfileUpdated);
     window.addEventListener("collective-wellness:calendar-updated", handleCalendarUpdated);
     window.addEventListener("collective-wellness:alarm-updated", handleAlarmUpdated);
+    window.addEventListener("collective-wellness:habits-updated", handleHabitsUpdated);
     return () => {
       window.removeEventListener("collective-wellness:profile-updated", handleProfileUpdated);
       window.removeEventListener("collective-wellness:calendar-updated", handleCalendarUpdated);
       window.removeEventListener("collective-wellness:alarm-updated", handleAlarmUpdated);
+      window.removeEventListener("collective-wellness:habits-updated", handleHabitsUpdated);
     };
   }, []);
 

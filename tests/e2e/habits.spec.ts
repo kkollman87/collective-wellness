@@ -175,3 +175,107 @@ test("mindfulness alarm schedules via browser Notification & Android AlarmManage
   await expect(page.getByTestId("today-meditation-alarm-badge")).toContainText("6:40 AM");
   await expect(page.getByTestId("today-agenda-list")).toContainText("Sports Massage & Recovery");
 });
+
+test("interactive Mon-Sun 7-day habits grid displays Today window above, highlights local today column, tracks monthly counts, computes streaks, and persists to localStorage and DB", async ({ page }) => {
+  // Wednesday, Dec 9, 2026 UTC -> week is Mon Dec 7 .. Sun Dec 13.
+  await page.clock.install({ time: new Date("2026-12-09T14:00:00.000Z") });
+
+  const dbStored = new Map<string, { habitKey: string; localDate: string; completed: boolean; updatedAt: string }>();
+  const postedPayloads: Array<{ habitKey: string; localDate: string; completed: boolean }> = [];
+
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({ json: { user: { id: "user-grid-1", email: "morgan@example.test", displayName: "Morgan Lee" } } }),
+  );
+  await page.route("**/api/habits**", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({
+        json: {
+          timezone: "UTC",
+          todayKey: "2026-12-09",
+          logs: [...dbStored.values()],
+        },
+      });
+      return;
+    }
+
+    const body = route.request().postDataJSON() as { habitKey: string; localDate: string; completed: boolean };
+    postedPayloads.push(body);
+    const key = `${body.habitKey}:${body.localDate}`;
+    dbStored.set(key, {
+      habitKey: body.habitKey,
+      localDate: body.localDate,
+      completed: body.completed,
+      updatedAt: new Date().toISOString(),
+    });
+    await route.fulfill({
+      json: {
+        deduplicated: false,
+        timezone: "UTC",
+        todayKey: "2026-12-09",
+        logs: [...dbStored.values()],
+      },
+    });
+  });
+
+  const initialGet = page.waitForResponse((res) => res.url().includes("/api/habits") && res.request().method() === "GET");
+  await page.goto("/habits");
+  await initialGet;
+
+  // 1. Dedicated Today's Habits window appears prominently above the separate 7-day weekly grid window.
+  const todayWindow = page.getByTestId("today-habits-window");
+  const weeklyWindow = page.getByTestId("habit-weekly-grid-window");
+  const monthlyTracker = page.getByTestId("habit-monthly-tracker");
+  await expect(todayWindow).toBeVisible();
+  await expect(weeklyWindow).toBeVisible();
+  await expect(monthlyTracker).toBeVisible();
+
+  const todayBox = await todayWindow.boundingBox();
+  const weeklyBox = await weeklyWindow.boundingBox();
+  expect(todayBox).not.toBeNull();
+  expect(weeklyBox).not.toBeNull();
+  expect(todayBox!.y).toBeLessThan(weeklyBox!.y);
+
+  // 2. Weekly grid covers Monday through Sunday with prominent highlight on today's local column (Wednesday).
+  const expectedDays = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const;
+  for (const dayName of expectedDays) {
+    const col = page.getByTestId(`habit-grid-col-${dayName}`);
+    await expect(col).toBeVisible();
+    await expect(col).toHaveAttribute("data-today", dayName === "wednesday" ? "true" : "false");
+  }
+  await expect(page.getByTestId("habit-grid-col-wednesday")).toContainText("Today");
+
+  // 3. Toggle Monday, Tuesday, and Wednesday for Hydration baseline -> streak computes 3 days, monthly count updates, Today window syncs.
+  for (const dayName of ["monday", "tuesday", "wednesday"] as const) {
+    const saved = page.waitForResponse((res) => res.url().includes("/api/habits") && res.request().method() === "POST");
+    await page.getByTestId(`habit-grid-toggle-hydration-${dayName}`).click();
+    await saved;
+  }
+
+  await expect(page.getByTestId("streak-current-hydration")).toHaveText("3 day streak");
+  await expect(page.getByTestId("streak-best-hydration")).toContainText("Best: 3");
+  await expect(page.getByRole("checkbox", { name: "Check in Hydration baseline" })).toBeChecked();
+  await expect(page.getByTestId("today-window-count")).toHaveText("1 / 5 done today");
+  await expect(page.getByTestId("monthly-count-hydration")).toHaveText("3 / 31 days");
+  await expect(page.getByTestId("monthly-total-count")).toHaveText("3");
+
+  // Confirm DB API payloads and localStorage both persisted all 3 check-ins.
+  expect(postedPayloads.map((p) => `${p.habitKey}:${p.localDate}:${p.completed}`)).toEqual([
+    "hydration:2026-12-07:true",
+    "hydration:2026-12-08:true",
+    "hydration:2026-12-09:true",
+  ]);
+  const storedLocal = await page.evaluate(() => localStorage.getItem("collective-wellness:habit-logs:user-grid-1"));
+  expect(storedLocal).toContain("2026-12-07");
+  expect(storedLocal).toContain("2026-12-08");
+  expect(storedLocal).toContain("2026-12-09");
+
+  // 4. Reload and confirm grid toggles, streak, Today window, and monthly count all hydrate cleanly.
+  const reloadGet = page.waitForResponse((res) => res.url().includes("/api/habits") && res.request().method() === "GET");
+  await page.reload();
+  await reloadGet;
+  await expect(page.getByTestId("habit-grid-toggle-hydration-monday")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("habit-grid-toggle-hydration-tuesday")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("habit-grid-toggle-hydration-wednesday")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("streak-current-hydration")).toHaveText("3 day streak");
+  await expect(page.getByTestId("monthly-count-hydration")).toHaveText("3 / 31 days");
+});

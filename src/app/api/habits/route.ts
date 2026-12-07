@@ -9,6 +9,7 @@ import {
 import { sql } from "../../../lib/db";
 import {
   calculateAllHabitStreaks,
+  calculateMonthlyHabitSummary,
   deduplicateHabitLogs,
   getZonedDateKey,
   validateHabitCheckInInput,
@@ -89,6 +90,7 @@ export async function GET(request: Request) {
     const todayKey = getZonedDateKey(new Date(), timezone);
     const logs = await loadUserHabitLogs(userId);
     const streaks = calculateAllHabitStreaks(logs, todayKey);
+    const monthlySummary = calculateMonthlyHabitSummary(logs, todayKey);
 
     return Response.json(
       {
@@ -96,6 +98,7 @@ export async function GET(request: Request) {
         todayKey,
         logs,
         streaks,
+        monthlySummary,
       },
       { headers: NO_STORE_HEADERS },
     );
@@ -144,6 +147,7 @@ async function saveHabitCheckIn(request: Request) {
   const todayKey = getZonedDateKey(new Date(), timezone);
   const logs = await loadUserHabitLogs(userId);
   const streaks = calculateAllHabitStreaks(logs, todayKey);
+  const monthlySummary = calculateMonthlyHabitSummary(logs, todayKey);
 
   return Response.json(
     {
@@ -158,6 +162,7 @@ async function saveHabitCheckIn(request: Request) {
       todayKey,
       logs,
       streaks,
+      monthlySummary,
     },
     { headers: NO_STORE_HEADERS },
   );
