@@ -17,6 +17,7 @@ import {
   formatAgendaTime,
   formatRelativeAgendaDay,
   loadSyncedCalendarAppointments,
+  saveSyncedCalendarAppointments,
   type CalendarAppointment,
 } from "../../lib/calendar-agenda";
 import { generateWorkoutSplit } from "../../lib/engine";
@@ -83,7 +84,7 @@ export default function TodayWorkoutHub() {
   const pendingHabitsRef = useRef<Set<string>>(new Set());
   const userToggledHabitRef = useRef(false);
 
-  // Dynamically regenerate and re-render the dashboard split whenever the questionnaire saves.
+  // Dynamically regenerate and re-render the dashboard split whenever the questionnaire, calendar, or alarm updates.
   useEffect(() => {
     const handleProfileUpdated = (event: Event) => {
       const detail = (event as CustomEvent<OnboardingProfile>).detail;
@@ -93,8 +94,26 @@ export default function TodayWorkoutHub() {
         setSavedAlarmOverride(normalized.habitBaselines.meditationAlarm || "");
       }
     };
+    const handleCalendarUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<CalendarAppointment[]>).detail;
+      if (Array.isArray(detail)) {
+        setCalendarAppointments(detail);
+      }
+    };
+    const handleAlarmUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string") {
+        setSavedAlarmOverride(detail);
+      }
+    };
     window.addEventListener("collective-wellness:profile-updated", handleProfileUpdated);
-    return () => window.removeEventListener("collective-wellness:profile-updated", handleProfileUpdated);
+    window.addEventListener("collective-wellness:calendar-updated", handleCalendarUpdated);
+    window.addEventListener("collective-wellness:alarm-updated", handleAlarmUpdated);
+    return () => {
+      window.removeEventListener("collective-wellness:profile-updated", handleProfileUpdated);
+      window.removeEventListener("collective-wellness:calendar-updated", handleCalendarUpdated);
+      window.removeEventListener("collective-wellness:alarm-updated", handleAlarmUpdated);
+    };
   }, []);
 
   useEffect(() => {
@@ -121,9 +140,10 @@ export default function TodayWorkoutHub() {
       let resolvedHabitLogs = localHabits;
       let resolvedEvents = buildCuratedCommunityEvents(currentLocal.dateKey);
       let resolvedRsvps = localRsvps;
+      let resolvedCalendar = syncedCalendar;
 
       if (user) {
-        const [settingsResult, habitsResult, eventsResult] = await Promise.allSettled([
+        const [settingsResult, habitsResult, eventsResult, calendarResult] = await Promise.allSettled([
           fetch("/api/settings", {
             credentials: "same-origin",
             cache: "no-store",
@@ -144,6 +164,13 @@ export default function TodayWorkoutHub() {
           }).then(async (res) => (res.ok ? (res.json() as Promise<{
             events?: CommunityEvent[];
             rsvps?: Record<string, RsvpStatus>;
+          }>) : null)),
+          fetch("/api/calendar/events", {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal,
+          }).then(async (res) => (res.ok ? (res.json() as Promise<{
+            appointments?: CalendarAppointment[];
           }>) : null)),
         ]);
 
@@ -174,6 +201,15 @@ export default function TodayWorkoutHub() {
             resolvedRsvps = { ...localRsvps, ...eventsResult.value.rsvps };
           }
         }
+
+        if (calendarResult.status === "fulfilled" && Array.isArray(calendarResult.value?.appointments) && calendarResult.value.appointments.length > 0) {
+          const mergedMap = new Map<string, CalendarAppointment>();
+          for (const item of [...syncedCalendar, ...calendarResult.value.appointments]) {
+            mergedMap.set(item.id, item);
+          }
+          resolvedCalendar = [...mergedMap.values()];
+          saveSyncedCalendarAppointments(resolvedCalendar, window.localStorage, userScope);
+        }
       }
 
       if (!active || controller.signal.aborted) return;
@@ -187,7 +223,7 @@ export default function TodayWorkoutHub() {
       }
       setLocalEvents(resolvedEvents);
       setEventRsvps(resolvedRsvps);
-      setCalendarAppointments(syncedCalendar);
+      setCalendarAppointments(resolvedCalendar);
       setReady(true);
     }
 

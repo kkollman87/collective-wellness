@@ -79,3 +79,99 @@ test("mindfulness page renders 3 daily 10-minute players with valid embed URLs a
   }
   await expect(page.getByTestId("meditation-fallback-link")).toHaveCount(3);
 });
+
+test("mindfulness alarm schedules via browser Notification & Android AlarmManager and ICS feed populates Today Hub briefing", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-12-09T12:00:00.000Z") });
+
+  await page.addInitScript(() => {
+    const alarmCalls: Array<{ action: string; hour?: number; minute?: number }> = [];
+    const notifications: Array<{ title: string; body?: string }> = [];
+
+    (window as unknown as Record<string, unknown>).__alarmCalls = alarmCalls;
+    (window as unknown as Record<string, unknown>).__notifications = notifications;
+    (window as unknown as Record<string, unknown>).AndroidAlarmManager = {
+      scheduleDailyAlarm: (hour: number, minute: number) => {
+        alarmCalls.push({ action: "schedule", hour, minute });
+      },
+      cancelDailyAlarm: () => {
+        alarmCalls.push({ action: "cancel" });
+      },
+    };
+    class FakeNotification {
+      static permission = "granted";
+      static requestPermission = async () => "granted";
+      constructor(title: string, options?: { body?: string }) {
+        notifications.push({ title, body: options?.body });
+      }
+    }
+    (window as unknown as Record<string, unknown>).Notification = FakeNotification;
+  });
+
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({ json: { user: { id: "user-cal-1", email: "casey@example.test", displayName: "Casey River" } } }),
+  );
+  await page.route("**/api/settings", (route) =>
+    route.fulfill({
+      json: { notificationMethod: "in-app", cycleStartDate: "2026-12-01", profileVersion: 1, onboardingProfile: { workoutDays: 3 } },
+    }),
+  );
+  await page.route("**/api/habits**", (route) => route.fulfill({ json: { timezone: "UTC", logs: [] } }));
+  await page.route("**/api/events**", (route) => route.fulfill({ json: { rsvps: {} } }));
+  await page.route("**/api/calendar/events", (route) =>
+    route.fulfill({ json: { googleConnected: false, appointments: [] } }),
+  );
+
+  await page.goto("/mindfulness");
+
+  // 1. Android AlarmManager & Browser Notification status badges active; setting time schedules alarm.
+  await expect(page.getByTestId("android-alarm-status")).toContainText("Connected");
+  await page.getByLabel("Reminder time").fill("06:40");
+  await expect(page.getByTestId("meditation-alarm-notice")).toContainText("6:40 AM");
+
+  const scheduled = await page.evaluate(
+    () => (window as unknown as { __alarmCalls: Array<{ action: string; hour?: number; minute?: number }> }).__alarmCalls,
+  );
+  expect(scheduled.some((call) => call.action === "schedule" && call.hour === 6 && call.minute === 40)).toBe(true);
+
+  // Trigger test browser notification alert.
+  await page.getByTestId("test-meditation-alarm").click();
+  const sentNotifs = await page.evaluate(
+    () => (window as unknown as { __notifications: Array<{ title: string }> }).__notifications,
+  );
+  expect(sentNotifs.length).toBeGreaterThanOrEqual(1);
+
+  // 2. Google Calendar OAuth connect link is wired properly.
+  await expect(page.getByTestId("google-calendar-connect-link")).toHaveAttribute(
+    "href",
+    /^\/api\/calendar\/google\/start\?returnTo=/,
+  );
+
+  // 3. Parse & sync an ICS calendar feed via /api/calendar/ics -> populates Today Hub briefing list!
+  const sampleIcs = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "X-WR-CALNAME:My Work Calendar",
+    "BEGIN:VEVENT",
+    "UID:ics-e2e-1",
+    "SUMMARY:Sports Massage & Recovery",
+    "LOCATION:Wellness Studio",
+    "DTSTART:20261209T101500",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\n");
+
+  await page.getByTestId("ics-paste-toggle").click();
+  await page.getByTestId("ics-paste-textarea").fill(sampleIcs);
+  await Promise.all([
+    page.waitForResponse((res) => res.url().includes("/api/calendar/ics") && res.status() === 200),
+    page.getByTestId("parse-ics-text-button").click(),
+  ]);
+  await expect(page.getByTestId("calendar-synced-preview")).toContainText("Sports Massage & Recovery");
+
+  // Navigate to Today Hub and confirm the synced ICS event and 6:40 AM alarm appear immediately!
+  const settingsReady = page.waitForResponse((res) => res.url().includes("/api/settings"));
+  await page.goto("/");
+  await settingsReady;
+  await expect(page.getByTestId("today-meditation-alarm-badge")).toContainText("6:40 AM");
+  await expect(page.getByTestId("today-agenda-list")).toContainText("Sports Massage & Recovery");
+});

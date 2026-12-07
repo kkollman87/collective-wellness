@@ -250,3 +250,23 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .form-cue-list { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 5px; font-size: 12px; line-height: 1.45; color: var(--ink); }
 .form-mistake-note { margin: 4px 0 0; font-size: 11px; line-height: 1.45; color: #7a3b34; background: #fdf3f1; padding: 7px 10px; border-radius: 8px; border: 1px solid #f0d2cd; }
 @media (max-width: 680px) { .form-diagram-panel { grid-template-columns: 1fr; }.weekly-progress-panel { padding: 14px; } }
+.alarm-channel-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.alarm-picker-column { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.alarm-action-buttons { display: flex; flex-wrap: wrap; gap: 7px; }
+.mindfulness-calendar-group { margin: 20px 0 24px; }
+.calendar-sync-panel { display: flex; flex-direction: column; gap: 16px; }
+.calendar-sync-provider-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fcfaf5; }
+.calendar-sync-provider-row h3 { margin: 4px 0 6px; font-size: 15px; font-weight: 600; color: var(--ink); }
+.calendar-sync-provider-row .group-hint { margin: 0; max-width: 440px; }
+.calendar-sync-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.calendar-ics-block { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.calendar-ics-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.calendar-url-field { flex: 2 1 220px; }
+.calendar-label-field { flex: 1 1 150px; }
+.calendar-url-field input, .calendar-label-field input, .calendar-ics-paste-box textarea { width: 100%; max-width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--ink); font: inherit; font-size: 12px; }
+.calendar-ics-secondary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ics-file-label { display: inline-flex; align-items: center; cursor: pointer; }
+.calendar-ics-paste-box { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.calendar-ics-paste-box label { width: 100%; }
+.calendar-sync-status { margin: 0; }
+.calendar-synced-preview { padding: 12px 14px; border: 1px solid #c8d6c2; border-radius: 12px; background: #f8fbf6; display: flex; flex-direction: column; gap: 8px; }
