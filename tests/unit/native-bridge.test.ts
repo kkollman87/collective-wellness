@@ -154,6 +154,7 @@ describe("Android wrapper configuration and web native bridge handlers", () => {
       "/habits",
       "/mindfulness",
       "/community",
+      "/care",
       "/settings",
       "/sign-in",
       "/sign-up",

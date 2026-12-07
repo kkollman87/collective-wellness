@@ -151,7 +151,7 @@ export default function MindfulnessRecovery() {
   return (
     <main className="page-shell subpage-shell">
       <section className="subpage-panel mindfulness-panel">
-        <p className="eyebrow">MINDFULNESS &amp; RECOVERY</p>
+        <p className="eyebrow">MINDFULNESS</p>
         <h1>Make room to reset.</h1>
         <p className="hero-copy">A small daily pause can help you return to the day with more ease.</p>
 

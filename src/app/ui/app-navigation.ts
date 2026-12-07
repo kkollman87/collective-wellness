@@ -8,7 +8,8 @@ export const APP_TABS = [
   { label: "Mind", href: "/mindfulness" },
   { label: "Habits", href: "/habits" },
   { label: "Nutrition", href: "/nutrition" },
-  { label: "Care Community", href: "/community" },
+  { label: "Community", href: "/community" },
+  { label: "Care", href: "/care" },
 ] as const;
 
 export function useAppNavigation() {

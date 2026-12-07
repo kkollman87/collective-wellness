@@ -5,6 +5,7 @@ import CommunityDiscovery from "../ui/community-discovery";
 import WorkoutPlanner from "../../components/workouts/workout-planner";
 import MealPlanner from "../../components/meals/meal-planner";
 import HabitTracker from "../../components/habits/habit-tracker";
+import CareHub from "../../components/care/care-hub";
 
 const sections: Record<string, { title: string; eyebrow: string; intro: string; detail: string }> = {
   fitness: { title: "Move with intention.", eyebrow: "FITNESS", intro: "Make movement a steady part of your week.", detail: "Your fitness space is ready for workouts, strength progression, and the little wins that add up." },
@@ -12,6 +13,7 @@ const sections: Record<string, { title: string; eyebrow: string; intro: string; 
   habits: { title: "Build a rhythm that lasts.", eyebrow: "HABITS", intro: "Small, repeatable actions make room for meaningful change.", detail: "Keep the routines that support your sleep, focus, and everyday wellbeing close at hand." },
   nutrition: { title: "Feel good about your fuel.", eyebrow: "NUTRITION", intro: "Find a practical approach to nourishment that works for you.", detail: "Use this space to shape meal plans and everyday nutrition goals with flexibility." },
   community: { title: "Better, together.", eyebrow: "COMMUNITY", intro: "Wellbeing grows when we make room for connection.", detail: "Discover group rhythms, local meetups, and shared milestones with your community." },
+  care: { title: "Support that meets you where you are.", eyebrow: "CARE & SUPPORT", intro: "Confidential recovery support and local social services tailored to your location.", detail: "Connect with SAMHSA, AA, NA, FindHelp.org, and 211.org." },
 };
 
 export function generateStaticParams() { return Object.keys(sections).map((section) => ({ section })); }
@@ -25,5 +27,6 @@ export default async function SectionPage({ params }: PageProps<"/[section]">) {
   if (section === "habits") return <HabitTracker />;
   if (section === "mindfulness") return <MindfulnessRecovery />;
   if (section === "community") return <CommunityDiscovery />;
+  if (section === "care") return <CareHub />;
   return <main className="page-shell subpage-shell"><section className="subpage-panel"><p className="eyebrow">{content.eyebrow}</p><h1>{content.title}</h1><p className="hero-copy">{content.intro}</p><div className="subpage-card"><span className="module-tag">A SPACE FOR YOU</span><p>{content.detail}</p></div><Link className="text-link" href="/">← Back to dashboard</Link></section></main>;
 }

@@ -119,7 +119,7 @@ export default function CommunityDiscovery() {
   }
 
   return <main className="page-shell subpage-shell"><section className="community-hub">
-    <div className="community-hero"><div><p className="eyebrow">CARE COMMUNITY</p><h1>Find your people<br />out in the world.</h1><p>Browse local gatherings, music, culture, and free classes near you.</p></div><span aria-hidden="true">✳</span></div>
+    <div className="community-hero"><div><p className="eyebrow">COMMUNITY</p><h1>Find your people<br />out in the world.</h1><p>Browse local gatherings, music, culture, and free classes near you.</p></div><span aria-hidden="true">✳</span></div>
     <EventCalendar />
     <div className="community-tools"><form className="location-form" onSubmit={(event) => { event.preventDefault(); chooseLocation(draftLocation); }}><label htmlFor="community-location">City or ZIP</label><input id="community-location" value={draftLocation} onChange={(event) => setDraftLocation(event.target.value)} placeholder="Enter a city or ZIP" /><button className="primary-link" type="submit" disabled={!draftLocation.trim() || busy}>{busy ? "Searching…" : "Search"}</button></form><button className="location-button" type="button" onClick={useCurrentLocation}>◎ Use my location</button></div>
     <p className="community-status" role="status">{status}</p>

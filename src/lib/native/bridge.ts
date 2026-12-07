@@ -9,6 +9,7 @@ export const ALLOWED_NATIVE_ROUTES = [
   "/habits",
   "/mindfulness",
   "/community",
+  "/care",
   "/settings",
   "/sign-in",
   "/sign-up",

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-const COMPONENT_ROUTES = ["/fitness", "/nutrition", "/habits", "/community", "/onboarding"] as const;
+const COMPONENT_ROUTES = ["/fitness", "/nutrition", "/habits", "/community", "/care", "/onboarding"] as const;
 const VIEWPORTS = [
   { name: "mobile-375", width: 375, height: 812 },
   { name: "mobile-large-600", width: 600, height: 900 },

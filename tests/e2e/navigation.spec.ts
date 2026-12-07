@@ -8,7 +8,8 @@ const tabs = [
   ["Mind", "/mindfulness"],
   ["Habits", "/habits"],
   ["Nutrition", "/nutrition"],
-  ["Care Community", "/community"],
+  ["Community", "/community"],
+  ["Care", "/care"],
 ] as const;
 
 async function mockCoreRoutes(page: import("@playwright/test").Page, user: typeof AUTH_USER | null) {
@@ -86,13 +87,14 @@ test("sign out clears the authenticated header state", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
 });
 
-test("mobile menu exposes all six app tabs and sign in", async ({ page }) => {
+test("mobile menu exposes all seven app tabs including Care and sign in", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockCoreRoutes(page, null);
   await page.goto("/fitness");
   await page.getByRole("button", { name: "Open navigation menu" }).click();
   const mobileNav = page.getByRole("navigation", { name: "Mobile navigation" });
-  await expect(mobileNav.getByRole("button", { name: "Care Community" })).toBeVisible();
+  await expect(mobileNav.getByRole("button", { name: "Community" })).toBeVisible();
+  await expect(mobileNav.getByRole("button", { name: "Care" })).toBeVisible();
   await expect(mobileNav.getByRole("link", { name: /Sign in/ })).toBeVisible();
 });
 

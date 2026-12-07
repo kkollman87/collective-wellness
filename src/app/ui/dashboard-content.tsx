@@ -3,10 +3,11 @@ import TodayWorkoutHub from "./today-workout-hub";
 
 const modules = [
   { title: "Fitness", description: "Splits, progression & volume.", href: "/fitness", tag: "MOVE" },
-  { title: "Mindfulness", description: "Daily 10-min audio & alarms.", href: "/mindfulness", tag: "RESET" },
+  { title: "Mind", description: "Daily 10-min audio & alarms.", href: "/mindfulness", tag: "RESET" },
   { title: "Habits", description: "Timezone-safe daily streaks.", href: "/habits", tag: "GROW" },
-  { title: "Nutrition", description: "Fasting timer, macros & list.", href: "/nutrition", tag: "NOURISH" },
+  { title: "Nutrition", description: "Fasting blocks, logs & list.", href: "/nutrition", tag: "NOURISH" },
   { title: "Community", description: "Local meetups & RSVPs.", href: "/community", tag: "CONNECT" },
+  { title: "Care", description: "Recovery & social services.", href: "/care", tag: "SUPPORT" },
 ];
 
 export default function DashboardContent() {
