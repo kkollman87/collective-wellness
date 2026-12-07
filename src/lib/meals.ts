@@ -341,6 +341,163 @@ export function minutesToTime(totalMinutes: number): string {
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 }
 
+export function formatClockTime12h(time24: string): string {
+  if (!isValidClockTime(time24)) return time24;
+  const [rawHours, rawMinutes] = time24.trim().split(":").map(Number);
+  const period = rawHours >= 12 ? "PM" : "AM";
+  const hour12 = rawHours % 12 === 0 ? 12 : rawHours % 12;
+  return `${hour12}:${String(rawMinutes).padStart(2, "0")} ${period}`;
+}
+
+export type FastingTimeBlockPreset = {
+  id: string;
+  label: string;
+  windowLabel: string;
+  fastingWindow: FastingWindowOption;
+  eatingStartTime: string;
+  eatingEndTime: string;
+  eatingHours: number;
+  fastingHours: number;
+};
+
+export const FASTING_TIME_BLOCK_PRESETS: readonly FastingTimeBlockPreset[] = [
+  {
+    id: "block-12pm-12am",
+    label: "12:00 PM to 12:00 AM",
+    windowLabel: "12:12 · 12h eat / 12h fast",
+    fastingWindow: "12:12",
+    eatingStartTime: "12:00",
+    eatingEndTime: "00:00",
+    eatingHours: 12,
+    fastingHours: 12,
+  },
+  {
+    id: "block-2pm-10pm",
+    label: "2:00 PM to 10:00 PM",
+    windowLabel: "16:8 · 8h eat / 16h fast",
+    fastingWindow: "16:8",
+    eatingStartTime: "14:00",
+    eatingEndTime: "22:00",
+    eatingHours: 8,
+    fastingHours: 16,
+  },
+  {
+    id: "block-4pm-8pm",
+    label: "4:00 PM to 8:00 PM",
+    windowLabel: "20:4 · 4h eat / 20h fast",
+    fastingWindow: "20:4",
+    eatingStartTime: "16:00",
+    eatingEndTime: "20:00",
+    eatingHours: 4,
+    fastingHours: 20,
+  },
+  {
+    id: "block-12pm-8pm",
+    label: "12:00 PM to 8:00 PM",
+    windowLabel: "16:8 Classic · 8h eat / 16h fast",
+    fastingWindow: "16:8",
+    eatingStartTime: "12:00",
+    eatingEndTime: "20:00",
+    eatingHours: 8,
+    fastingHours: 16,
+  },
+  {
+    id: "block-1pm-7pm",
+    label: "1:00 PM to 7:00 PM",
+    windowLabel: "18:6 · 6h eat / 18h fast",
+    fastingWindow: "18:6",
+    eatingStartTime: "13:00",
+    eatingEndTime: "19:00",
+    eatingHours: 6,
+    fastingHours: 18,
+  },
+] as const;
+
+export type LocalWindowPhase = {
+  inEatingWindow: boolean;
+  eatingRangeLabel: string;
+  fastingRangeLabel: string;
+  currentTimeLabel: string;
+  nextTransitionLabel: string;
+  minutesUntilTransition: number;
+  nowPercent: number;
+  eatingSegments: Array<{ startPercent: number; widthPercent: number }>;
+};
+
+export function formatMinutesAsHoursMinutes(totalMinutes: number): string {
+  const safe = Math.max(0, Math.round(totalMinutes));
+  const hours = Math.floor(safe / 60);
+  const mins = safe % 60;
+  if (hours === 0) return `${mins}m`;
+  if (mins === 0) return `${hours}h`;
+  return `${hours}h ${mins}m`;
+}
+
+/**
+ * Evaluates a user's eating & fasting window time blocks against their local wall-clock time.
+ * Supports normal daytime blocks (e.g. 2:00 PM to 10:00 PM) and midnight-spanning blocks (e.g. 12:00 PM to 12:00 AM).
+ */
+export function computeLocalWindowPhase(
+  eatingStartTime: string,
+  eatingEndTime: string,
+  now: Date = new Date(),
+): LocalWindowPhase {
+  const safeStart = isValidClockTime(eatingStartTime) ? eatingStartTime.trim() : "12:00";
+  const safeEnd = isValidClockTime(eatingEndTime) ? eatingEndTime.trim() : "20:00";
+  const startMin = timeToMinutes(safeStart);
+  const endMin = timeToMinutes(safeEnd);
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+
+  const crossesMidnight = endMin <= startMin;
+  const inEatingWindow = crossesMidnight
+    ? nowMin >= startMin || nowMin < endMin
+    : nowMin >= startMin && nowMin < endMin;
+
+  let minutesUntilTransition: number;
+  if (inEatingWindow) {
+    minutesUntilTransition = endMin > nowMin ? endMin - nowMin : 1440 - nowMin + endMin;
+  } else {
+    minutesUntilTransition = startMin > nowMin ? startMin - nowMin : 1440 - nowMin + startMin;
+  }
+
+  const eatingRangeLabel = `${formatClockTime12h(safeStart)} to ${formatClockTime12h(safeEnd)}`;
+  const fastingRangeLabel = `${formatClockTime12h(safeEnd)} to ${formatClockTime12h(safeStart)}`;
+  const currentTimeLabel = formatClockTime12h(minutesToTime(nowMin));
+  const nextTransitionLabel = inEatingWindow
+    ? `Eating window ends at ${formatClockTime12h(safeEnd)} (${formatMinutesAsHoursMinutes(minutesUntilTransition)})`
+    : `Eating window opens at ${formatClockTime12h(safeStart)} (${formatMinutesAsHoursMinutes(minutesUntilTransition)})`;
+
+  const eatingSegments: Array<{ startPercent: number; widthPercent: number }> = [];
+  if (!crossesMidnight) {
+    eatingSegments.push({
+      startPercent: (startMin / 1440) * 100,
+      widthPercent: ((endMin - startMin) / 1440) * 100,
+    });
+  } else {
+    eatingSegments.push({
+      startPercent: (startMin / 1440) * 100,
+      widthPercent: ((1440 - startMin) / 1440) * 100,
+    });
+    if (endMin > 0) {
+      eatingSegments.push({
+        startPercent: 0,
+        widthPercent: (endMin / 1440) * 100,
+      });
+    }
+  }
+
+  return {
+    inEatingWindow,
+    eatingRangeLabel,
+    fastingRangeLabel,
+    currentTimeLabel,
+    nextTransitionLabel,
+    minutesUntilTransition,
+    nowPercent: (nowMin / 1440) * 100,
+    eatingSegments,
+  };
+}
+
 export function calculateWindowDurations(
   window: FastingWindowOption,
   startTime: string,

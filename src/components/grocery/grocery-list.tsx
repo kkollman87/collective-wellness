@@ -1,15 +1,29 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   compileGroceryList,
   loadCheckedGroceryIds,
+  loadExtraGroceryItems,
   saveCheckedGroceryIds,
+  saveExtraGroceryItems,
   type RawGroceryIngredient,
 } from "../../lib/grocery";
 import { buildMultiDayMealPlan, type MealPlanConfig } from "../../lib/meals";
 
 const PLAN_DAY_OPTIONS = [1, 3, 5, 7] as const;
+const QUICK_GROCERY_SUGGESTIONS = [
+  "2 lemons",
+  "1 avocado",
+  "16 oz sparkling water",
+  "170 g Greek yogurt",
+] as const;
+
+type GroceryApiResponse = {
+  checkedIds?: string[];
+  extraItems?: string[];
+  daysCount?: number;
+};
 
 type GroceryListProps = {
   config: MealPlanConfig;
@@ -23,19 +37,90 @@ export default function GroceryList({ config, userScope = null, defaultDays = 3 
   const [hideChecked, setHideChecked] = useState<boolean>(false);
   const [extraInput, setExtraInput] = useState<string>("");
   const [extraItems, setExtraItems] = useState<string[]>([]);
-  const userToggledRef = useRef(false);
+  const [syncBadge, setSyncBadge] = useState<string>("Saved on this device");
+
+  const userEditedRef = useRef(false);
+  const stateRef = useRef({ checkedIds, extraItems, daysCount });
+
+  useEffect(() => {
+    stateRef.current = { checkedIds, extraItems, daysCount };
+  }, [checkedIds, extraItems, daysCount]);
 
   useEffect(() => {
     let active = true;
-    userToggledRef.current = false;
-    void Promise.resolve().then(() => {
-      if (!active || userToggledRef.current) return;
-      setCheckedIds(loadCheckedGroceryIds(localStorage, userScope));
-    });
+    const controller = new AbortController();
+    userEditedRef.current = false;
+
+    async function hydrateGroceryState() {
+      const localChecked = loadCheckedGroceryIds(localStorage, userScope);
+      const localExtras = loadExtraGroceryItems(localStorage, userScope);
+      if (active && !userEditedRef.current) {
+        setCheckedIds(localChecked);
+        setExtraItems(localExtras);
+        stateRef.current = { checkedIds: localChecked, extraItems: localExtras, daysCount: stateRef.current.daysCount };
+      }
+
+      if (!userScope) return;
+      try {
+        const response = await fetch("/api/grocery", {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!response.ok || !active || userEditedRef.current) return;
+        const data = await response.json() as GroceryApiResponse;
+        const mergedChecked = [...new Set([...(data.checkedIds ?? []), ...localChecked])];
+        const mergedExtras = [...new Set([...(data.extraItems ?? []), ...localExtras])];
+        saveCheckedGroceryIds(mergedChecked, localStorage, userScope);
+        saveExtraGroceryItems(mergedExtras, localStorage, userScope);
+        setCheckedIds(mergedChecked);
+        setExtraItems(mergedExtras);
+        if (typeof data.daysCount === "number" && PLAN_DAY_OPTIONS.includes(data.daysCount as (typeof PLAN_DAY_OPTIONS)[number])) {
+          setDaysCount(data.daysCount);
+        }
+        setSyncBadge("Synced across sessions");
+      } catch {
+        /* keep localStorage persistence */
+      }
+    }
+
+    void hydrateGroceryState();
     return () => {
       active = false;
+      controller.abort();
     };
   }, [userScope]);
+
+  const persistGroceryState = useCallback(
+    (nextChecked: string[], nextExtras: string[], nextDays: number) => {
+      saveCheckedGroceryIds(nextChecked, localStorage, userScope);
+      saveExtraGroceryItems(nextExtras, localStorage, userScope);
+      stateRef.current = { checkedIds: nextChecked, extraItems: nextExtras, daysCount: nextDays };
+
+      if (!userScope) {
+        setSyncBadge("Saved on this device");
+        return;
+      }
+
+      void fetch("/api/grocery", {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          checkedIds: nextChecked,
+          extraItems: nextExtras,
+          daysCount: nextDays,
+        }),
+      })
+        .then((res) => {
+          if (res.ok) setSyncBadge("Synced across sessions");
+        })
+        .catch(() => {
+          /* localStorage already saved */
+        });
+    },
+    [userScope],
+  );
 
   const compiled = useMemo(() => {
     const multiDay = buildMultiDayMealPlan(config, daysCount);
@@ -53,31 +138,44 @@ export default function GroceryList({ config, userScope = null, defaultDays = 3 
   const allItemsHidden = hideChecked && compiled.totalItems > 0 && checkedInListCount >= compiled.totalItems;
 
   function updateChecked(updater: (current: string[]) => string[]) {
-    userToggledRef.current = true;
-    setCheckedIds((current) => {
-      const next = [...new Set(updater(current))];
-      saveCheckedGroceryIds(next, localStorage, userScope);
-      return next;
-    });
+    userEditedRef.current = true;
+    const next = [...new Set(updater(stateRef.current.checkedIds))];
+    setCheckedIds(next);
+    persistGroceryState(next, stateRef.current.extraItems, stateRef.current.daysCount);
   }
 
   function toggleItem(id: string) {
     updateChecked((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
   }
 
+  function handleDaysChange(nextDays: number) {
+    userEditedRef.current = true;
+    setDaysCount(nextDays);
+    persistGroceryState(stateRef.current.checkedIds, stateRef.current.extraItems, nextDays);
+  }
+
+  function addExtraIngredient(rawItem: string) {
+    const trimmed = rawItem.trim();
+    if (!trimmed) return;
+    userEditedRef.current = true;
+    const nextExtras = [...stateRef.current.extraItems, trimmed];
+    setExtraItems(nextExtras);
+    persistGroceryState(stateRef.current.checkedIds, nextExtras, stateRef.current.daysCount);
+  }
+
   function handleAddExtra(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmed = extraInput.trim();
     if (!trimmed) return;
-    setExtraItems((current) => [...current, trimmed]);
+    addExtraIngredient(trimmed);
     setExtraInput("");
   }
 
   return (
-    <section className="onboarding-group grocery-section" aria-label="Compiled grocery list">
+    <section className="onboarding-group grocery-section" aria-label="Compiled grocery list" data-testid="smart-grocery-list">
       <div className="grocery-header">
         <div>
-          <p className="eyebrow">GROCERY LIST</p>
+          <p className="eyebrow">SMART GROCERY LIST · {syncBadge.toUpperCase()}</p>
           <h2>Multi-day shopping list, deduplicated by aisle.</h2>
           <p className="group-hint" data-testid="grocery-summary-stats" aria-live="polite">
             {compiled.totalItems} unique items from {compiled.rawIngredientCount} recipe ingredients
@@ -92,7 +190,7 @@ export default function GroceryList({ config, userScope = null, defaultDays = 3 
               type="button"
               aria-pressed={daysCount === count}
               className={daysCount === count ? "frequency-option selected" : "frequency-option"}
-              onClick={() => setDaysCount(count)}
+              onClick={() => handleDaysChange(count)}
             >
               {count} {count === 1 ? "day" : "days"}
             </button>
@@ -139,6 +237,20 @@ export default function GroceryList({ config, userScope = null, defaultDays = 3 
             Clear checked
           </button>
         </div>
+      </div>
+
+      <div className="grocery-quick-adds" aria-label="Quick add pantry staples">
+        <span>Quick add:</span>
+        {QUICK_GROCERY_SUGGESTIONS.map((item) => (
+          <button
+            key={item}
+            type="button"
+            className="grocery-quick-chip"
+            onClick={() => addExtraIngredient(item)}
+          >
+            + {item}
+          </button>
+        ))}
       </div>
 
       <div className="grocery-groups" data-testid="grocery-groups">

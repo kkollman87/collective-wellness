@@ -4,7 +4,10 @@ import {
   buildMultiDayMealPlan,
   calculateWindowDurations,
   computeFastingTimerStatus,
+  computeLocalWindowPhase,
   DIETARY_EXCLUSIONS,
+  FASTING_TIME_BLOCK_PRESETS,
+  formatClockTime12h,
   loadMealPlanConfig,
   MEAL_CATALOG,
   normalizeFastingTimer,
@@ -15,6 +18,12 @@ import {
   validateMealPlanConfigInput,
   type MealPlanConfig,
 } from "../../src/lib/meals";
+import {
+  computeLoggedNutritionTotals,
+  loadLocalNutritionLog,
+  saveLocalNutritionLog,
+} from "../../src/lib/nutrition-log";
+import { loadExtraGroceryItems, saveExtraGroceryItems } from "../../src/lib/grocery";
 
 type StoredMealRow = {
   fasting_window: string;
@@ -332,5 +341,79 @@ describe("meal planning engine, dietary exclusions, and fasting timer sync", () 
     expect(buildMultiDayMealPlan({}, 99).days).toHaveLength(7);
     expect(buildMultiDayMealPlan({}, Number.NaN).days).toHaveLength(3);
     expect(loadMealPlanConfig({ getItem: () => "{corrupt", setItem: () => undefined }, "u1")).toBeNull();
+  });
+
+  test("computes clear 12-hour fasting time blocks, custom start/stop windows, nutrition logs, and persistent grocery extras", () => {
+    expect(formatClockTime12h("00:00")).toBe("12:00 AM");
+    expect(formatClockTime12h("12:00")).toBe("12:00 PM");
+    expect(formatClockTime12h("14:00")).toBe("2:00 PM");
+    expect(formatClockTime12h("22:00")).toBe("10:00 PM");
+    expect(formatClockTime12h("16:00")).toBe("4:00 PM");
+    expect(formatClockTime12h("20:00")).toBe("8:00 PM");
+
+    const presetLabels = FASTING_TIME_BLOCK_PRESETS.map((p) => p.label);
+    expect(presetLabels).toContain("12:00 PM to 12:00 AM");
+    expect(presetLabels).toContain("2:00 PM to 10:00 PM");
+    expect(presetLabels).toContain("4:00 PM to 8:00 PM");
+
+    // Inside 2:00 PM - 10:00 PM eating window at 5:00 PM local time.
+    const afternoon = new Date(2026, 11, 9, 17, 0, 0);
+    const phaseAfternoon = computeLocalWindowPhase("14:00", "22:00", afternoon);
+    expect(phaseAfternoon.inEatingWindow).toBe(true);
+    expect(phaseAfternoon.eatingRangeLabel).toBe("2:00 PM to 10:00 PM");
+    expect(phaseAfternoon.fastingRangeLabel).toBe("10:00 PM to 2:00 PM");
+    expect(phaseAfternoon.minutesUntilTransition).toBe(300);
+
+    // Midnight-spanning 12:00 PM - 12:00 AM block at 11:00 PM is still inside eating window (60 min left).
+    const lateNight = new Date(2026, 11, 9, 23, 0, 0);
+    const phaseMidnight = computeLocalWindowPhase("12:00", "00:00", lateNight);
+    expect(phaseMidnight.inEatingWindow).toBe(true);
+    expect(phaseMidnight.eatingRangeLabel).toBe("12:00 PM to 12:00 AM");
+    expect(phaseMidnight.minutesUntilTransition).toBe(60);
+
+    // Custom start/stop (10:30 AM to 6:30 PM) at 8:00 AM is in fasting window (150 min until open).
+    const morning = new Date(2026, 11, 9, 8, 0, 0);
+    const phaseCustom = computeLocalWindowPhase("10:30", "18:30", morning);
+    expect(phaseCustom.inEatingWindow).toBe(false);
+    expect(phaseCustom.eatingRangeLabel).toBe("10:30 AM to 6:30 PM");
+    expect(phaseCustom.fastingRangeLabel).toBe("6:30 PM to 10:30 AM");
+    expect(phaseCustom.minutesUntilTransition).toBe(150);
+
+    // Nutrition log & grocery extra items persist cleanly in storage.
+    const mem = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        mem.set(k, v);
+      },
+    };
+    const savedLog = saveLocalNutritionLog(
+      {
+        waterOz: 24,
+        lastHydrationAt: "14:15",
+        meals: [
+          {
+            id: "m1",
+            name: "High-Protein Snack",
+            slot: "Snack",
+            calories: 250,
+            proteinG: 25,
+            carbsG: 20,
+            fatG: 8,
+            loggedAt: "14:30",
+          },
+        ],
+      },
+      storage,
+      "2026-12-09",
+      "user-1",
+    );
+    const reloadedLog = loadLocalNutritionLog(storage, "2026-12-09", "user-1");
+    expect(reloadedLog.waterOz).toBe(savedLog.waterOz);
+    const totals = computeLoggedNutritionTotals(reloadedLog);
+    expect(totals).toMatchObject({ calories: 250, proteinG: 25, waterOz: 24, waterGlasses: 3, mealCount: 1 });
+
+    saveExtraGroceryItems(["2 lemons", "1 avocado"], storage, "user-1");
+    expect(loadExtraGroceryItems(storage, "user-1")).toEqual(["2 lemons", "1 avocado"]);
   });
 });

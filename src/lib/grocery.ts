@@ -548,3 +548,38 @@ export function saveCheckedGroceryIds(ids: readonly string[], storage: CheckedSt
     /* ignore storage quota errors */
   }
 }
+
+export const GROCERY_EXTRA_STORAGE_KEY = "collective-wellness:grocery-extra";
+
+export type SavedGroceryState = {
+  checkedIds: string[];
+  extraItems: string[];
+  daysCount: number;
+};
+
+export function groceryExtraStorageKey(scope?: string | null): string {
+  const trimmed = typeof scope === "string" ? scope.trim().toLowerCase() : "";
+  return trimmed ? `${GROCERY_EXTRA_STORAGE_KEY}:${trimmed}` : GROCERY_EXTRA_STORAGE_KEY;
+}
+
+export function loadExtraGroceryItems(storage: CheckedStorage, scope?: string | null): string[] {
+  try {
+    const raw = storage.getItem(groceryExtraStorageKey(scope));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string" && item.trim().length > 0).slice(0, 80)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveExtraGroceryItems(items: readonly string[], storage: CheckedStorage, scope?: string | null): void {
+  try {
+    const cleaned = items.map((item) => item.trim()).filter(Boolean).slice(0, 80);
+    storage.setItem(groceryExtraStorageKey(scope), JSON.stringify(cleaned));
+  } catch {
+    /* ignore storage quota errors */
+  }
+}
