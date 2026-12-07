@@ -45,6 +45,7 @@ import {
   type OnboardingProfileInput,
 } from "../../lib/onboarding-profile";
 import { useQuestionnaire } from "../../lib/questionnaire-provider";
+import { dispatchHabitsUpdated } from "../../lib/realtime-analytics";
 
 const MEDITATION_ALARM_KEY = "collective-wellness:meditation-alarm";
 
@@ -230,6 +231,7 @@ export default function TodayWorkoutHub() {
       if (!userToggledHabitRef.current) {
         habitLogsRef.current = resolvedHabitLogs;
         setHabitLogs(resolvedHabitLogs);
+        dispatchHabitsUpdated(resolvedHabitLogs);
       }
       setLocalEvents(resolvedEvents);
       setEventRsvps(resolvedRsvps);
@@ -306,6 +308,7 @@ export default function TodayWorkoutHub() {
       const nextLocal = saveLocalHabitLogs([...habitLogsRef.current, optimistic], window.localStorage, userScope);
       habitLogsRef.current = nextLocal;
       setHabitLogs(nextLocal);
+      dispatchHabitsUpdated(nextLocal);
 
       try {
         if (!userScope) return;
@@ -326,6 +329,7 @@ export default function TodayWorkoutHub() {
             const synced = saveLocalHabitLogs(data.logs, window.localStorage, userScope);
             habitLogsRef.current = synced;
             setHabitLogs(synced);
+            dispatchHabitsUpdated(synced);
           }
         }
       } catch {

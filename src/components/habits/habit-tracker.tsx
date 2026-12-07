@@ -19,6 +19,7 @@ import {
 } from "../../lib/habits";
 import { dailyMeditations, meditationEmbedUrl, meditationWatchUrl } from "../../lib/mindfulness";
 import { TIMEZONE_OPTIONS, isValidTimezone } from "../../lib/onboarding-profile";
+import RealtimeAnalyticsPanel from "../analytics/realtime-analytics-panel";
 
 type HabitsApiResponse = {
   timezone?: string;
@@ -545,6 +546,8 @@ export default function HabitTracker() {
             })}
           </div>
         </section>
+
+        <RealtimeAnalyticsPanel liveHabitLogs={logs} todayDateKey={todayKey} compact />
 
         {featuredMeditation && (
           <section className="onboarding-group habit-meditation-card" aria-label="Daily 10-minute meditation">

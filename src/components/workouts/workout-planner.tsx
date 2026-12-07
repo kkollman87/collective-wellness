@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ExerciseFormDiagram from "./exercise-form-diagram";
 import FiveWeekTracker from "./five-week-tracker";
+import RealtimeAnalyticsPanel from "../analytics/realtime-analytics-panel";
 import {
   computeFiveWeekCycleProgress,
   formatLocalDateDisplay,
@@ -42,6 +43,7 @@ import {
   type WorkoutDayPlan,
   type WorkoutExercise,
 } from "../../lib/workouts";
+import { dispatchWorkoutAnalyticsUpdated } from "../../lib/realtime-analytics";
 
 const EXPERIENCES: readonly ExperienceLevel[] = ["Beginner", "Intermediate", "Advanced"];
 const CARDIO_ZONES: readonly CardioZone[] = ["Zone 2", "Tempo", "HIIT"];
@@ -343,6 +345,7 @@ export default function WorkoutPlanner() {
       if (dayIsDone || day.volume.completedSets > 0 || day.volume.completedCardioMinutes > 0) {
         const nextAnalytics = recordCompletedWorkoutSession(day, localDate, week, localStorage, userScope);
         setAnalytics(nextAnalytics);
+        dispatchWorkoutAnalyticsUpdated(nextAnalytics);
       }
 
       try {
@@ -649,6 +652,14 @@ export default function WorkoutPlanner() {
             <small>Load score: {programVolume.cardioLoadScore} · Completed: {programVolume.completedCardioMinutes} min</small>
           </div>
         </section>
+
+        <RealtimeAnalyticsPanel
+          liveWorkoutDays={days}
+          liveAnalytics={analytics}
+          todayDateKey={today.dateKey}
+          weeklyWorkoutGoal={frequency}
+          compact
+        />
 
         <div className="workout-day-list">
           {days.map((day) => {

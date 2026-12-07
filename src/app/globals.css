@@ -426,3 +426,35 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .care-footer-links { display: flex; flex-wrap: wrap; gap: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
 @media (max-width: 920px) { .care-hero, .care-resource-grid, .care-social-grid { grid-template-columns: 1fr; }.care-state-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .care-state-grid { grid-template-columns: 1fr; }.care-state-search { flex-basis: 100%; } }
+.realtime-analytics-panel { margin-top: 20px; padding: 20px 22px; border: 1.5px solid #cbd9c6; border-radius: 18px; background: linear-gradient(180deg, #f6faf3 0%, #ffffff 48%); display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.realtime-analytics-panel.compact { margin: 18px 0 20px; padding: 16px 18px; }
+.analytics-panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.analytics-panel-head h2 { margin: 0; font-size: 19px; font-weight: 600; color: var(--ink); line-height: 1.25; }
+.analytics-eyebrow { display: inline-flex; align-items: center; gap: 7px; margin: 0 0 4px; }
+.analytics-live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(83, 106, 80, 0.22); flex-shrink: 0; }
+.analytics-head-right { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.analytics-quick-links { display: flex; gap: 12px; flex-wrap: wrap; }
+.analytics-widgets-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.analytics-widget-card { min-width: 0; padding: 15px 16px; border: 1px solid var(--line); border-radius: 14px; background: #fff; display: flex; flex-direction: column; gap: 8px; }
+.analytics-widget-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; }
+.analytics-widget-pct { font-size: 10px; font-weight: 700; color: var(--green); }
+.analytics-widget-value { font-size: 24px; font-weight: 700; color: #243b28; letter-spacing: -.5px; line-height: 1.15; }
+.analytics-progress-track { width: 100%; height: 9px; border-radius: 999px; background: #ebe4d7; overflow: hidden; }
+.analytics-progress-track.thin { height: 6px; }
+.analytics-progress-fill { display: block; height: 100%; border-radius: 999px; transition: width .24s ease; }
+.analytics-progress-fill.volume { background: var(--green); }
+.analytics-progress-fill.streak { background: #6b8e5f; }
+.analytics-progress-fill.consistency { background: linear-gradient(90deg, #536a50 0%, #86a377 100%); }
+.analytics-widget-meta { font-size: 11px; color: #5c5252; line-height: 1.4; }
+.analytics-dual-subbars { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+.analytics-subbar-row { display: flex; flex-direction: column; gap: 3px; font-size: 10px; color: #5c5252; font-weight: 600; }
+.analytics-week-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; padding-top: 12px; border-top: 1px solid #ebe4d7; }
+.analytics-day-col { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 4px; border-radius: 10px; min-width: 0; }
+.analytics-day-col.is-today { background: #e8f2e3; border: 1.5px solid var(--green); }
+.analytics-day-bar-shell { width: 100%; max-width: 28px; height: 42px; border-radius: 7px; background: #eee7da; display: flex; align-items: flex-end; overflow: hidden; }
+.analytics-day-bar-fill { width: 100%; border-radius: 6px 6px 0 0; background: #7b9a74; transition: height .24s ease; }
+.analytics-day-bar-fill.has-workout { background: var(--green); }
+.analytics-day-label { font-size: 10px; font-weight: 700; color: var(--ink); }
+.analytics-day-pct { font-size: 9px; color: var(--muted); }
+@media (max-width: 900px) { .analytics-widgets-grid { grid-template-columns: 1fr; }.analytics-head-right { align-items: flex-start; } }
+@media (max-width: 600px) { .realtime-analytics-panel, .realtime-analytics-panel.compact { padding: 14px; }.analytics-week-strip { gap: 4px; }.analytics-day-col { padding: 5px 2px; }.analytics-day-label { font-size: 9px; }.analytics-day-pct { font-size: 8px; } }

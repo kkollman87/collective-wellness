@@ -1,4 +1,5 @@
 import Link from "next/link";
+import RealtimeAnalyticsPanel from "../../components/analytics/realtime-analytics-panel";
 import TodayWorkoutHub from "./today-workout-hub";
 
 const modules = [
@@ -14,6 +15,8 @@ export default function DashboardContent() {
   return (
     <main className="page-shell dashboard-page-shell">
       <TodayWorkoutHub />
+
+      <RealtimeAnalyticsPanel />
 
       <section className="dashboard-spaces-section" aria-label="Wellness spaces">
         <div className="section-heading dashboard-spaces-heading">
