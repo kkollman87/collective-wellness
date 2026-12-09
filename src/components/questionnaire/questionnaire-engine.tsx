@@ -29,6 +29,15 @@ import {
   type WeekdayKey,
 } from "../../lib/onboarding-profile";
 
+import {
+  DANCING_WOLF_PRESETS,
+  DEFAULT_WOLF_PRESET_ID,
+  dispatchUserProfileUpdated,
+  loadLocalUserProfile,
+  saveLocalUserProfile,
+  type DancingWolfPresetId,
+} from "../../lib/profile-avatar";
+import { DancingWolfSvg } from "../profile/dancing-wolf-avatar";
 const zones = TARGET_ZONES;
 const devices = HARDWARE_OPTIONS;
 const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -65,6 +74,8 @@ export default function QuestionnaireEngine({
   const [saveMessage, setSaveMessage] = useState<string>("");
   const [discoveredRegion, setDiscoveredRegion] = useState<string>("");
   const [discoveredStores, setDiscoveredStores] = useState<DiscoveredGroceryStore[]>([]);
+  const [selectedWolf, setSelectedWolf] = useState<DancingWolfPresetId>(DEFAULT_WOLF_PRESET_ID);
+  const wolfPickedRef = useRef(false);
 
   const mountedRef = useRef(true);
   const dirtyRef = useRef(false);
@@ -353,6 +364,46 @@ export default function QuestionnaireEngine({
     }
   }
 
+  useEffect(() => {
+    if (!ready) return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      const localUserProf = loadLocalUserProfile(window.localStorage, userScope, user?.displayName ?? "");
+      if (localUserProf.avatar.kind === "preset") {
+        setSelectedWolf(localUserProf.avatar.presetId);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [ready, user?.displayName, userScope]);
+
+  function handleSelectOnboardingWolf(presetId: DancingWolfPresetId) {
+    wolfPickedRef.current = true;
+    setSelectedWolf(presetId);
+    const existing = loadLocalUserProfile(window.localStorage, userScope, user?.displayName ?? "");
+    const updated = saveLocalUserProfile(
+      {
+        ...existing,
+        displayName: existing.displayName || user?.displayName || "",
+        avatar: { kind: "preset", presetId },
+        updatedAt: new Date().toISOString(),
+      },
+      window.localStorage,
+      userScope,
+    );
+    dispatchUserProfileUpdated(updated);
+    if (userScope) {
+      void fetch("/api/profile", {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ avatar: { kind: "preset", presetId } }),
+      }).catch(() => undefined);
+    }
+  }
+
   const workoutIndices = workoutIndicesFor(profile.workoutDays);
   const timezoneChoices = useMemo(() => {
     const currentTz = profile.habitBaselines.timezone;
@@ -391,6 +442,36 @@ export default function QuestionnaireEngine({
       <p className="hero-copy">
         Configure your 2–5 day split, 12 target body zones, wearable integrations, diet schedule, and nearby grocery stores. Saving updates your dashboard live.
       </p>
+
+      <section className="onboarding-group" data-testid="onboarding-wolf-picker">
+        <div className="onboarding-wolf-head">
+          <div>
+            <p className="eyebrow">PROFILE AVATAR</p>
+            <h2>Choose your dancing wolf icon</h2>
+          </div>
+          <Link className="text-link" href="/profile">
+            Or upload &amp; crop a photo →
+          </Link>
+        </div>
+        <div className="dancing-wolf-grid compact" role="group" aria-label="Onboarding dancing wolf presets">
+          {DANCING_WOLF_PRESETS.map((preset) => {
+            const selected = selectedWolf === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                aria-pressed={selected}
+                className={selected ? "dancing-wolf-btn selected" : "dancing-wolf-btn"}
+                data-testid={`onboarding-wolf-${preset.id}`}
+                onClick={() => handleSelectOnboardingWolf(preset.id)}
+              >
+                <DancingWolfSvg presetId={preset.id} size={44} />
+                <span>{preset.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       <section className="onboarding-group">
         <p className="eyebrow">MOVEMENT</p>

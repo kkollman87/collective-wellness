@@ -2,11 +2,21 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { APP_TABS, useAppNavigation } from "../../app/ui/app-navigation";
 import { useAuth } from "../../lib/auth-provider";
+import {
+  DEFAULT_WOLF_PRESET_ID,
+  loadLocalUserProfile,
+  normalizeUserProfile,
+  saveLocalUserProfile,
+  USER_PROFILE_UPDATED_EVENT,
+  type UserProfileAvatar,
+  type UserProfileData,
+} from "../../lib/profile-avatar";
 import { useQuestionnaire } from "../../lib/questionnaire-provider";
 import { PillarMiniIcon, type PillarIconName } from "../dashboard/visual-primitives";
+import { ProfileAvatarCircle } from "../profile/dancing-wolf-avatar";
 
 const TAB_ICON_MAP: Record<string, PillarIconName> = {
   "/": "dashboard",
@@ -22,10 +32,70 @@ const TAB_ICON_MAP: Record<string, PillarIconName> = {
 export default function TopMenu() {
   const { pathname, isActive, navigateToTab } = useAppNavigation();
   const [menuOpen, setMenuOpen] = useState(false);
-  const { user, signOut } = useAuth();
+  const { user, ready, signOut } = useAuth();
+  const userScope = user?.id ?? user?.email ?? null;
   const { openQuestionnaire } = useQuestionnaire();
   const [accountOpen, setAccountOpen] = useState(false);
+  const [profileAvatar, setProfileAvatar] = useState<UserProfileAvatar>({
+    kind: "preset",
+    presetId: DEFAULT_WOLF_PRESET_ID,
+  });
   const showMainNav = Boolean(user) || !["/", "/sign-in", "/sign-up"].includes(pathname);
+
+  useEffect(() => {
+    const onProfileUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<UserProfileData>).detail;
+      if (detail?.avatar) {
+        setProfileAvatar(detail.avatar);
+      }
+    };
+    window.addEventListener(USER_PROFILE_UPDATED_EVENT, onProfileUpdated);
+    return () => window.removeEventListener(USER_PROFILE_UPDATED_EVENT, onProfileUpdated);
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    let active = true;
+    const controller = new AbortController();
+
+    async function hydrateAvatar() {
+      const local = loadLocalUserProfile(window.localStorage, userScope, user?.displayName ?? "");
+      let resolvedAvatar = local.avatar;
+
+      if (userScope) {
+        try {
+          const response = await fetch("/api/profile", {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal,
+          });
+          if (response.ok) {
+            const data = await response.json() as { profile?: UserProfileData };
+            if (data.profile) {
+              const saved = saveLocalUserProfile(
+                normalizeUserProfile(data.profile, user?.displayName ?? ""),
+                window.localStorage,
+                userScope,
+              );
+              resolvedAvatar = saved.avatar;
+            }
+          }
+        } catch {
+          /* fall back to local profile avatar */
+        }
+      }
+
+      if (active && !controller.signal.aborted) {
+        setProfileAvatar(resolvedAvatar);
+      }
+    }
+
+    void hydrateAvatar();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [ready, user?.displayName, userScope]);
 
   function handleSignOut() {
     signOut();
@@ -100,6 +170,9 @@ export default function TopMenu() {
                   <strong>{user.displayName}</strong>
                   <span>{user.email}</span>
                   <span>@{user.username || user.email.split("@")[0]}</span>
+                  <Link href="/profile" onClick={() => setAccountOpen(false)}>
+                    User profile &amp; avatar
+                  </Link>
                   <button
                     type="button"
                     onClick={() => {
@@ -131,17 +204,35 @@ export default function TopMenu() {
           ))}
 
         {showMainNav && (
-          <button
-            className="menu-toggle"
-            type="button"
-            aria-expanded={menuOpen}
-            aria-controls="mobile-navigation"
-            aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
-            onClick={() => setMenuOpen(!menuOpen)}
-          >
-            <span />
-            <span />
-          </button>
+          <div className="top-nav-trailing-controls">
+            <Link
+              href="/profile"
+              className={isActive("/profile") ? "nav-profile-trigger active" : "nav-profile-trigger"}
+              aria-label="Open User Profile"
+              title="User Profile"
+              data-testid="top-nav-profile-link"
+              data-avatar-kind={profileAvatar.kind}
+              data-avatar-preset={profileAvatar.kind === "preset" ? profileAvatar.presetId : "custom"}
+              onClick={() => setMenuOpen(false)}
+            >
+              <ProfileAvatarCircle
+                avatar={profileAvatar}
+                size={32}
+                alt={user?.displayName ? `${user.displayName} profile avatar` : "User profile avatar"}
+              />
+            </Link>
+            <button
+              className="menu-toggle"
+              type="button"
+              aria-expanded={menuOpen}
+              aria-controls="mobile-navigation"
+              aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
+              onClick={() => setMenuOpen(!menuOpen)}
+            >
+              <span />
+              <span />
+            </button>
+          </div>
         )}
       </div>
 
@@ -170,6 +261,20 @@ export default function TopMenu() {
               </button>
             );
           })}
+          <button
+            type="button"
+            className="mobile-nav-link"
+            onClick={() => {
+              navigateToTab("/profile");
+              setMenuOpen(false);
+            }}
+          >
+            <span className="mobile-nav-label-wrap">
+              <ProfileAvatarCircle avatar={profileAvatar} size={22} />
+              <span>User Profile</span>
+            </span>
+            <span aria-hidden="true">↗</span>
+          </button>
           <button
             type="button"
             className="mobile-nav-link"
