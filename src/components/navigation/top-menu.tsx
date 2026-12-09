@@ -11,6 +11,7 @@ import { PillarMiniIcon, type PillarIconName } from "../dashboard/visual-primiti
 const TAB_ICON_MAP: Record<string, PillarIconName> = {
   "/": "dashboard",
   "/fitness": "fitness",
+  "/sleep": "sleep",
   "/mindfulness": "mind",
   "/habits": "habits",
   "/nutrition": "nutrition",

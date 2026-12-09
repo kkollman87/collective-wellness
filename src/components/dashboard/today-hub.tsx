@@ -60,6 +60,15 @@ import {
   WORKOUT_ANALYTICS_UPDATED_EVENT,
 } from "../../lib/realtime-analytics";
 import type { UserWorkoutAnalytics } from "../../lib/exercise-guides";
+import {
+  computeSleepSummary,
+  deduplicateSleepLogs,
+  loadLocalSleepLogs,
+  saveLocalSleepLogs,
+  SLEEP_LOGS_UPDATED_EVENT,
+  type SleepLogRecord,
+} from "../../lib/sleep";
+import TodaySleepCard from "../sleep/today-sleep-card";
 import FiveWeekTracker from "../workouts/five-week-tracker";
 import { HorizontalProgressBar, PillarMiniIcon, ProgressRing } from "./visual-primitives";
 
@@ -89,6 +98,7 @@ export default function TodayHub() {
   const [savedAlarmOverride, setSavedAlarmOverride] = useState<string>("");
   const [habitLogs, setHabitLogs] = useState<HabitCheckInRecord[]>([]);
   const [activityLogs, setActivityLogs] = useState<LoggedActivity[]>([]);
+  const [sleepLogs, setSleepLogs] = useState<SleepLogRecord[]>([]);
   const [workoutAnalytics, setWorkoutAnalytics] = useState<UserWorkoutAnalytics>(() => createEmptyWorkoutAnalytics());
   const [localEvents, setLocalEvents] = useState<CommunityEvent[]>(() =>
     buildCuratedCommunityEvents(getLocalCalendarDate().dateKey),
@@ -145,12 +155,19 @@ export default function TodayHub() {
         setActivityLogs(deduplicateActivities(detail));
       }
     };
+    const handleSleepLogsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<SleepLogRecord[]>).detail;
+      if (Array.isArray(detail)) {
+        setSleepLogs(deduplicateSleepLogs(detail));
+      }
+    };
     window.addEventListener("collective-wellness:profile-updated", handleProfileUpdated);
     window.addEventListener("collective-wellness:calendar-updated", handleCalendarUpdated);
     window.addEventListener("collective-wellness:alarm-updated", handleAlarmUpdated);
     window.addEventListener("collective-wellness:habits-updated", handleHabitsUpdated);
     window.addEventListener(WORKOUT_ANALYTICS_UPDATED_EVENT, handleWorkoutUpdated);
     window.addEventListener(ACTIVITY_LOGS_UPDATED_EVENT, handleActivityLogsUpdated);
+    window.addEventListener(SLEEP_LOGS_UPDATED_EVENT, handleSleepLogsUpdated);
     return () => {
       window.removeEventListener("collective-wellness:profile-updated", handleProfileUpdated);
       window.removeEventListener("collective-wellness:calendar-updated", handleCalendarUpdated);
@@ -158,6 +175,7 @@ export default function TodayHub() {
       window.removeEventListener("collective-wellness:habits-updated", handleHabitsUpdated);
       window.removeEventListener(WORKOUT_ANALYTICS_UPDATED_EVENT, handleWorkoutUpdated);
       window.removeEventListener(ACTIVITY_LOGS_UPDATED_EVENT, handleActivityLogsUpdated);
+      window.removeEventListener(SLEEP_LOGS_UPDATED_EVENT, handleSleepLogsUpdated);
     };
   }, []);
 
@@ -177,6 +195,7 @@ export default function TodayHub() {
       const localProfile = loadOnboardingProfile(window.localStorage, userScope);
       const localHabits = loadLocalHabitLogs(window.localStorage, userScope);
       const localActivities = loadLocalActivityLogs(window.localStorage, userScope);
+      const localSleep = loadLocalSleepLogs(window.localStorage, userScope);
       const localWorkoutStats = safeLoadWorkoutAnalytics(window.localStorage, userScope);
       const localRsvps = loadLocalEventRsvps(window.localStorage, userScope);
       const syncedCalendar = loadSyncedCalendarAppointments(window.localStorage, userScope);
@@ -186,12 +205,13 @@ export default function TodayHub() {
       let resolvedProfile = localProfile;
       let resolvedHabitLogs = localHabits;
       let resolvedActivityLogs = localActivities;
+      let resolvedSleepLogs = localSleep;
       let resolvedEvents = buildCuratedCommunityEvents(currentLocal.dateKey);
       let resolvedRsvps = localRsvps;
       let resolvedCalendar = syncedCalendar;
 
       if (user) {
-        const [settingsResult, habitsResult, eventsResult, calendarResult, workoutsResult] = await Promise.allSettled([
+        const [settingsResult, habitsResult, eventsResult, calendarResult, workoutsResult, sleepResult] = await Promise.allSettled([
           fetch("/api/settings", {
             credentials: "same-origin",
             cache: "no-store",
@@ -226,6 +246,13 @@ export default function TodayHub() {
             signal: controller.signal,
           }).then(async (res) => (res.ok ? (res.json() as Promise<{
             activities?: LoggedActivity[];
+          }>) : null)),
+          fetch(`/api/sleep?timezone=${encodeURIComponent(currentLocal.timeZone)}&localDate=${encodeURIComponent(currentLocal.dateKey)}`, {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal,
+          }).then(async (res) => (res.ok ? (res.json() as Promise<{
+            logs?: SleepLogRecord[];
           }>) : null)),
         ]);
 
@@ -273,6 +300,14 @@ export default function TodayHub() {
             userScope,
           );
         }
+
+        if (sleepResult.status === "fulfilled" && Array.isArray(sleepResult.value?.logs)) {
+          resolvedSleepLogs = saveLocalSleepLogs(
+            deduplicateSleepLogs([...sleepResult.value.logs, ...localSleep]),
+            window.localStorage,
+            userScope,
+          );
+        }
       }
 
       if (!active || controller.signal.aborted) return;
@@ -281,6 +316,7 @@ export default function TodayHub() {
       setHydratedProfile(resolvedProfile);
       setSavedAlarmOverride(savedAlarm);
       setActivityLogs(resolvedActivityLogs);
+      setSleepLogs(resolvedSleepLogs);
       setWorkoutAnalytics(localWorkoutStats);
       if (!userToggledHabitRef.current) {
         habitLogsRef.current = resolvedHabitLogs;
@@ -463,6 +499,11 @@ export default function TodayHub() {
     [activityLogs, effectiveProfile.hardware, today.dateKey, workoutAnalytics],
   );
 
+  const sleepSummary = useMemo(
+    () => computeSleepSummary(sleepLogs, today.dateKey),
+    [sleepLogs, today.dateKey],
+  );
+
   const consolidatedAgenda = useMemo(
     () =>
       buildConsolidatedAgenda({
@@ -524,77 +565,84 @@ export default function TodayHub() {
         </div>
       </header>
 
-      <section
-        className="today-wearable-strip sh-card"
-        aria-label="Daily wearable activity metrics"
-        data-testid="today-activity-metrics"
-      >
-        <div className="today-wearable-source">
-          <span className="sh-mini-icon-box tone-teal" aria-hidden="true">
-            <PillarMiniIcon name="fitness" size={15} />
-          </span>
-          <div className="today-wearable-source-text">
-            <span className="eyebrow">ACTIVITY METRICS</span>
-            <span className="sh-status-badge tone-teal" data-testid="today-wearable-badge">
-              {wearableMetrics.primaryWearable}
+      <div className="today-metrics-sleep-row">
+        <section
+          className="today-wearable-strip sh-card"
+          aria-label="Daily wearable activity metrics"
+          data-testid="today-activity-metrics"
+        >
+          <div className="today-wearable-source">
+            <span className="sh-mini-icon-box tone-teal" aria-hidden="true">
+              <PillarMiniIcon name="fitness" size={15} />
             </span>
-          </div>
-        </div>
-
-        <div className="today-wearable-metrics-row">
-          <div className="today-wearable-metric" data-testid="today-metric-steps">
-            <div className="today-wearable-metric-head">
-              <span className="today-wearable-label">Steps</span>
-              <strong className="today-wearable-value">
-                {wearableMetrics.steps.toLocaleString()}
-                <small> / {(wearableMetrics.stepsGoal / 1000).toFixed(0)}k</small>
-              </strong>
+            <div className="today-wearable-source-text">
+              <span className="eyebrow">ACTIVITY METRICS</span>
+              <span className="sh-status-badge tone-teal" data-testid="today-wearable-badge">
+                {wearableMetrics.primaryWearable}
+              </span>
             </div>
-            <HorizontalProgressBar
-              percent={wearableMetrics.stepsPercent}
-              tone="green"
-              ariaLabel="Daily steps goal progress"
-              compact
-            />
           </div>
 
-          <div className="today-wearable-metric" data-testid="today-metric-active-minutes">
-            <div className="today-wearable-metric-head">
-              <span className="today-wearable-label">Active min</span>
-              <strong className="today-wearable-value">
-                {wearableMetrics.activeMinutes}
-                <small> / {wearableMetrics.activeMinutesGoal}m</small>
-              </strong>
+          <div className="today-wearable-metrics-row">
+            <div className="today-wearable-metric" data-testid="today-metric-steps">
+              <div className="today-wearable-metric-head">
+                <span className="today-wearable-label">Steps</span>
+                <strong className="today-wearable-value">
+                  {wearableMetrics.steps.toLocaleString()}
+                  <small> / {(wearableMetrics.stepsGoal / 1000).toFixed(0)}k</small>
+                </strong>
+              </div>
+              <HorizontalProgressBar
+                percent={wearableMetrics.stepsPercent}
+                tone="green"
+                ariaLabel="Daily steps goal progress"
+                compact
+              />
             </div>
-            <HorizontalProgressBar
-              percent={wearableMetrics.activeMinutesPercent}
-              tone="teal"
-              ariaLabel="Daily active minutes goal progress"
-              compact
-            />
-          </div>
 
-          <div className="today-wearable-metric" data-testid="today-metric-active-calories">
-            <div className="today-wearable-metric-head">
-              <span className="today-wearable-label">Active kcal</span>
-              <strong className="today-wearable-value">
-                {wearableMetrics.activeCalories.toLocaleString()}
-                <small> / {wearableMetrics.activeCaloriesGoal}</small>
-              </strong>
+            <div className="today-wearable-metric" data-testid="today-metric-active-minutes">
+              <div className="today-wearable-metric-head">
+                <span className="today-wearable-label">Active min</span>
+                <strong className="today-wearable-value">
+                  {wearableMetrics.activeMinutes}
+                  <small> / {wearableMetrics.activeMinutesGoal}m</small>
+                </strong>
+              </div>
+              <HorizontalProgressBar
+                percent={wearableMetrics.activeMinutesPercent}
+                tone="teal"
+                ariaLabel="Daily active minutes goal progress"
+                compact
+              />
             </div>
-            <HorizontalProgressBar
-              percent={wearableMetrics.activeCaloriesPercent}
-              tone="terracotta"
-              ariaLabel="Daily active calories goal progress"
-              compact
-            />
-          </div>
-        </div>
 
-        <Link className="today-tile-link today-wearable-cta" href="/fitness#activity-hub">
-          Log activity +
-        </Link>
-      </section>
+            <div className="today-wearable-metric" data-testid="today-metric-active-calories">
+              <div className="today-wearable-metric-head">
+                <span className="today-wearable-label">Active kcal</span>
+                <strong className="today-wearable-value">
+                  {wearableMetrics.activeCalories.toLocaleString()}
+                  <small> / {wearableMetrics.activeCaloriesGoal}</small>
+                </strong>
+              </div>
+              <HorizontalProgressBar
+                percent={wearableMetrics.activeCaloriesPercent}
+                tone="terracotta"
+                ariaLabel="Daily active calories goal progress"
+                compact
+              />
+            </div>
+          </div>
+
+          <Link className="today-tile-link today-wearable-cta" href="/fitness#activity-hub">
+            Log +
+          </Link>
+        </section>
+
+        <TodaySleepCard
+          latestLog={sleepSummary.latestLog}
+          averageScore={sleepSummary.averageScore}
+        />
+      </div>
 
       <div className="today-hub-grid sh-summary-grid" data-testid="today-hub-grid">
         {/* Summary Card 1: Today's Movement & Weekly Split */}

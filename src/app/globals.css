@@ -467,8 +467,8 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .nav-pill-icon { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 7px; background: rgba(251, 244, 232, 0.9); flex-shrink: 0; }
 .nav-pill.active .nav-pill-icon { background: var(--mint); }
 .mobile-nav-label-wrap { display: inline-flex; align-items: center; gap: 10px; }
-@media (max-width: 1180px) { .cw-top-menu .header-inner { padding: 0 16px; gap: 10px; }.nav-pill { padding: 5px 7px; gap: 4px; font-size: 11px; }.nav-pill-icon { width: 18px; height: 18px; } }
-@media (max-width: 960px) { .nav-pill-icon { display: none; }.nav-pill { padding: 5px 6px; font-size: 10.5px; }.account-button { padding: 7px 9px; font-size: 10px; } }
+@media (max-width: 1240px) { .cw-top-menu .header-inner { padding: 0 14px; gap: 8px; }.nav-pill { padding: 5px 7px; gap: 4px; font-size: 11px; }.nav-pill-icon { width: 18px; height: 18px; } }
+@media (max-width: 1080px) { .nav-pill-icon { display: none; }.nav-pill { padding: 5px 6px; font-size: 10.5px; }.account-button { padding: 7px 9px; font-size: 10px; } }
 .cw-progress-ring { position: relative; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .cw-progress-ring-arc { transition: stroke-dashoffset .28s ease; }
 .cw-progress-ring-label { position: absolute; font-size: 10px; font-weight: 700; color: var(--ink); line-height: 1; }
@@ -503,7 +503,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .sh-status-badge.tone-honey { background: #f6ead1; color: #664c1f; }
 .sh-status-badge.tone-terracotta { background: #fae7e4; color: #7e3028; }
 .sh-status-badge.tone-plum { background: #efe8f0; color: #4a3149; }
-.sh-quick-access-bar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 9px; margin-bottom: 18px; }
+.sh-quick-access-bar { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 9px; margin-bottom: 18px; }
 .sh-quick-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 11px 8px; border: 1px solid var(--line); border-radius: 16px; background: #fff; color: var(--ink); font: inherit; font-size: 11px; font-weight: 600; text-align: center; cursor: pointer; box-shadow: 0 3px 10px rgba(48, 38, 51, 0.04); transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease; min-width: 0; }
 .sh-quick-btn:hover { transform: translateY(-2px); border-color: var(--green); box-shadow: 0 8px 18px rgba(83, 106, 80, 0.1); }
 .sh-quick-btn span:last-child { overflow-wrap: anywhere; line-height: 1.2; }
@@ -519,18 +519,93 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 @media (max-width: 980px) { .sh-quick-access-bar { grid-template-columns: repeat(4, minmax(0, 1fr)); }.sh-pillar-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .sh-hub-shell { padding: 14px; border-radius: 18px; }.sh-quick-access-bar { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }.sh-quick-btn { padding: 9px 6px; font-size: 10px; border-radius: 13px; }.sh-pillar-grid { grid-template-columns: 1fr; } }
 
-/* Today Hub Wearable-Tied Activity Metrics Strip */
-.today-wearable-strip { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 14px; margin-bottom: 10px; border-radius: 16px; background: linear-gradient(90deg, #ffffff 0%, #f9f6ee 100%); }
-.today-wearable-source { display: flex; align-items: center; gap: 9px; flex-shrink: 0; min-width: 0; }
+/* Today Hub Activity Metrics + Sleep Summary Row */
+.today-metrics-sleep-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 10px; margin-bottom: 10px; align-items: stretch; }
+.today-wearable-strip { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; margin-bottom: 0; border-radius: 16px; background: linear-gradient(90deg, #ffffff 0%, #f9f6ee 100%); }
+.today-wearable-source { display: flex; align-items: center; gap: 7px; flex-shrink: 0; min-width: 0; }
 .today-wearable-source-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.today-wearable-source-text .eyebrow { margin: 0; font-size: 9px; letter-spacing: 0.08em; }
-.today-wearable-metrics-row { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; min-width: 0; }
-.today-wearable-metric { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 4px 8px; border-radius: 10px; background: #fbf8f1; border: 1px solid #ede2d2; }
-.today-wearable-metric-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; min-width: 0; }
-.today-wearable-label { font-size: 10px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
-.today-wearable-value { font-size: 13px; font-weight: 700; color: var(--ink); white-space: nowrap; }
-.today-wearable-value small { font-size: 10px; font-weight: 500; color: var(--muted); }
+.today-wearable-source-text .eyebrow { margin: 0; font-size: 8.5px; letter-spacing: 0.08em; }
+.today-wearable-metrics-row { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; min-width: 0; }
+.today-wearable-metric { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 4px 7px; border-radius: 10px; background: #fbf8f1; border: 1px solid #ede2d2; }
+.today-wearable-metric-head { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; min-width: 0; }
+.today-wearable-label { font-size: 9.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+.today-wearable-value { font-size: 12px; font-weight: 700; color: var(--ink); white-space: nowrap; }
+.today-wearable-value small { font-size: 9.5px; font-weight: 500; color: var(--muted); }
 .today-wearable-cta { flex-shrink: 0; white-space: nowrap; font-size: 11px; font-weight: 700; }
+
+/* Today Hub Sleep Card (Samsung Health-inspired) */
+.today-sleep-card { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-radius: 16px; background: linear-gradient(95deg, #ffffff 0%, #f8f4f9 100%); border-color: #e4d8e7; min-width: 0; }
+.today-sleep-left { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
+.today-sleep-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.today-sleep-eyebrow-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.today-sleep-eyebrow-row .eyebrow { margin: 0; font-size: 8.5px; color: var(--plum); }
+.today-sleep-values { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
+.today-sleep-values strong { font-size: 14px; font-weight: 750; color: var(--ink); line-height: 1.15; }
+.today-sleep-window { font-size: 11px; font-weight: 600; color: #5e4b60; white-space: nowrap; }
+.today-sleep-cpap { font-size: 10px; color: var(--muted); line-height: 1.25; overflow-wrap: anywhere; }
+.today-sleep-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.today-sleep-cta { white-space: nowrap; font-size: 11px; font-weight: 700; color: var(--plum); }
+
+/* Dedicated /sleep Tracking Section */
+.sleep-tracker-panel { max-width: 960px; display: flex; flex-direction: column; gap: 18px; }
+.sleep-tracker-panel .hero-copy { margin-bottom: 4px; }
+.sleep-hero-card { padding: 18px 20px; background: linear-gradient(135deg, #ffffff 0%, #f7f1f8 58%, #f2f6ef 100%); border-color: #e4d8e7; gap: 14px; }
+.sleep-hero-top { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.sleep-hero-ring-wrap { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.sleep-hero-badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sleep-hero-badges .eyebrow { margin: 0; }
+.sleep-hero-duration { margin: 4px 0 2px; font-size: 28px; font-weight: 700; color: var(--ink); letter-spacing: -0.8px; line-height: 1.1; }
+.sleep-hero-window { margin: 0; font-size: 13px; font-weight: 600; color: #5e4b60; }
+.sleep-hero-stats { display: flex; gap: 10px; flex-wrap: wrap; }
+.sleep-stat-pill { padding: 9px 12px; border-radius: 13px; background: rgba(255, 255, 255, 0.85); border: 1px solid #e6dbe8; display: flex; flex-direction: column; gap: 3px; min-width: 130px; }
+.sleep-stat-pill .eyebrow { margin: 0; font-size: 9px; }
+.sleep-stat-pill strong { font-size: 13px; color: var(--ink); }
+.sleep-duration-goal-bar { display: flex; flex-direction: column; gap: 5px; }
+.sleep-bar-labels { display: flex; justify-content: space-between; font-size: 11.5px; color: #5c5252; }
+.sleep-log-form { padding: 18px 20px; gap: 15px; }
+.sleep-form-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.sleep-form-header h2 { margin: 2px 0 0; font-size: 18px; color: var(--ink); }
+.sleep-time-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.sleep-time-grid label { min-width: 0; }
+.sleep-time-grid input { width: 100%; min-width: 0; box-sizing: border-box; }
+.sleep-subpanel { padding: 14px 16px; border-radius: 14px; background: #fbf9f4; border: 1px solid #eadfce; display: flex; flex-direction: column; gap: 11px; }
+.sleep-subpanel-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sleep-subpanel-head .eyebrow { margin: 0 0 2px; }
+.sleep-subpanel-head h2, .sleep-subpanel-head h3 { margin: 0; font-size: 15.5px; color: var(--ink); }
+.sleep-toggle-label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--ink); cursor: pointer; }
+.sleep-toggle-label input { width: 16px; height: 16px; accent-color: var(--plum); }
+.sleep-cpap-fields { display: flex; flex-direction: column; gap: 12px; padding-top: 4px; border-top: 1px solid #ebe2d4; }
+.sleep-cpap-metrics { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 12px; align-items: end; }
+.sleep-seal-group { display: flex; flex-direction: column; gap: 6px; }
+.sleep-seal-label { font-size: 12px; font-weight: 600; color: #5c5252; }
+.sleep-routine-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.sleep-routine-item { padding: 9px 11px; border-radius: 12px; background: #fff; border: 1px solid #eadfce; transition: border-color .15s ease, background .15s ease; }
+.sleep-routine-item.done { border-color: #c5b3c8; background: #f8f3f9; }
+.sleep-routine-check { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; }
+.sleep-routine-check input { width: 16px; height: 16px; margin-top: 2px; accent-color: var(--plum); flex-shrink: 0; }
+.sleep-routine-check strong { display: block; font-size: 12.5px; color: var(--ink); line-height: 1.25; }
+.sleep-routine-check small { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); line-height: 1.3; }
+.sleep-form-footer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+.sleep-notes-picker { min-width: 0; }
+.sleep-notes-picker input { width: 100%; box-sizing: border-box; }
+.sleep-save-btn { height: 42px; padding: 0 18px; white-space: nowrap; }
+.sleep-history-section { padding: 18px 20px; gap: 14px; }
+.sleep-7day-bars { display: grid; grid-template-columns: repeat(auto-fit, minmax(40px, 1fr)); gap: 8px; padding: 10px 12px; border-radius: 14px; background: #fbf9f4; border: 1px solid #eadfce; }
+.sleep-bar-col { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+.sleep-bar-score { font-size: 10px; font-weight: 700; color: var(--ink); }
+.sleep-bar-track { width: 100%; max-width: 28px; height: 64px; border-radius: 8px; background: #ece4d8; display: flex; align-items: flex-end; overflow: hidden; }
+.sleep-bar-fill { width: 100%; border-radius: 6px 6px 0 0; transition: height .22s ease; }
+.sleep-bar-fill.tone-green { background: var(--green); }
+.sleep-bar-fill.tone-teal { background: var(--teal); }
+.sleep-bar-fill.tone-honey { background: var(--honey); }
+.sleep-bar-fill.tone-terracotta { background: var(--terracotta); }
+.sleep-bar-date { font-size: 9.5px; color: var(--muted); }
+.sleep-history-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.sleep-history-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 13px; background: #fbf9f4; border: 1px solid #eadfce; }
+.sleep-history-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.sleep-history-main strong { font-size: 13.5px; color: var(--ink); }
+.sleep-history-main small { font-size: 11.5px; color: #5c5252; overflow-wrap: anywhere; }
+.subpage-footer-link { padding-top: 4px; }
 
 /* Activity & Workouts Hub Logger (12 Categories) */
 .activity-logger-card { margin: 20px 0 22px; padding: 20px; border: 1px solid var(--line); border-radius: 20px; background: linear-gradient(180deg, #ffffff 0%, #fcf8f0 100%); box-shadow: 0 8px 24px rgba(48, 38, 51, 0.05); display: flex; flex-direction: column; gap: 16px; }
@@ -563,6 +638,9 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .activity-logged-left strong { display: block; font-size: 13.5px; color: var(--ink); }
 .activity-logged-left small { display: block; font-size: 11.5px; color: #5c5252; overflow-wrap: anywhere; }
 
+@media (max-width: 1080px) {
+  .today-metrics-sleep-row { grid-template-columns: 1fr; }
+}
 @media (max-width: 960px) {
   .today-wearable-strip { flex-direction: column; align-items: stretch; gap: 8px; }
   .today-wearable-cta { align-self: flex-start; }
@@ -570,16 +648,27 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .activity-form-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .activity-wearable-summary { align-items: flex-start; }
   .activity-estimate-pill { margin-left: 0; }
+  .sleep-time-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sleep-cpap-metrics { grid-template-columns: 1fr; }
+  .sleep-routine-list { grid-template-columns: 1fr; }
 }
 @media (max-width: 600px) {
   .today-wearable-metrics-row { grid-template-columns: 1fr; gap: 6px; }
+  .today-sleep-card { flex-direction: column; align-items: stretch; }
+  .today-sleep-right { justify-content: space-between; }
   .activity-logger-card { padding: 14px; border-radius: 16px; }
   .activity-category-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
   .activity-icon-btn { padding: 9px 6px; font-size: 10.5px; border-radius: 13px; }
   .activity-form-fields { grid-template-columns: 1fr; }
   .activity-submit-btn { width: 100%; }
   .activity-logged-item { flex-direction: column; align-items: flex-start; }
+  .sleep-hero-card, .sleep-log-form, .sleep-history-section { padding: 14px; }
+  .sleep-time-grid { grid-template-columns: 1fr; }
+  .sleep-form-footer { grid-template-columns: 1fr; }
+  .sleep-save-btn { width: 100%; }
+  .sleep-history-item { flex-direction: column; align-items: flex-start; }
 }
 @media (max-width: 360px) {
   .activity-category-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sh-quick-access-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

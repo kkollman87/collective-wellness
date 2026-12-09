@@ -26,6 +26,14 @@ import {
   safeLoadWorkoutAnalytics,
   WORKOUT_ANALYTICS_UPDATED_EVENT,
 } from "../../lib/realtime-analytics";
+import {
+  computeSleepSummary,
+  deduplicateSleepLogs,
+  formatSleepDuration,
+  loadLocalSleepLogs,
+  SLEEP_LOGS_UPDATED_EVENT,
+  type SleepLogRecord,
+} from "../../lib/sleep";
 import { HorizontalProgressBar, PillarMiniIcon, ProgressRing, type PillarIconName } from "./visual-primitives";
 
 const MEDITATION_ALARM_KEY = "collective-wellness:meditation-alarm";
@@ -40,6 +48,7 @@ type QuickAccessAction = {
 
 const QUICK_ACCESS_ITEMS: readonly QuickAccessAction[] = [
   { id: "fitness", label: "Fitness", href: "/fitness", icon: "fitness", tone: "green" },
+  { id: "sleep", label: "Sleep", href: "/sleep", icon: "sleep", tone: "plum" },
   { id: "mind", label: "Mind", href: "/mindfulness", icon: "mind", tone: "teal" },
   { id: "habits", label: "Habits", href: "/habits", icon: "habits", tone: "sage" },
   { id: "nutrition", label: "Nutrition", href: "/nutrition", icon: "nutrition", tone: "honey" },
@@ -55,6 +64,7 @@ export default function DashboardCards() {
 
   const [profile, setProfile] = useState<OnboardingProfile>(() => normalizeOnboardingProfile(undefined));
   const [habitLogs, setHabitLogs] = useState<HabitCheckInRecord[]>([]);
+  const [sleepLogs, setSleepLogs] = useState<SleepLogRecord[]>([]);
   const [workoutAnalytics, setWorkoutAnalytics] = useState<UserWorkoutAnalytics>(() => createEmptyWorkoutAnalytics());
   const [alarmTime, setAlarmTime] = useState<string>(DEFAULT_MEDITATION_ALARM);
   const [eatingRange, setEatingRange] = useState<string>("12:00 PM – 8:00 PM");
@@ -68,6 +78,7 @@ export default function DashboardCards() {
       const loadedProfile = loadOnboardingProfile(window.localStorage, userScope);
       setProfile(loadedProfile);
       setHabitLogs(loadLocalHabitLogs(window.localStorage, userScope));
+      setSleepLogs(loadLocalSleepLogs(window.localStorage, userScope));
       setWorkoutAnalytics(safeLoadWorkoutAnalytics(window.localStorage, userScope));
       const storedAlarm = window.localStorage.getItem(MEDITATION_ALARM_KEY)?.trim();
       setAlarmTime(storedAlarm || loadedProfile.habitBaselines.meditationAlarm || DEFAULT_MEDITATION_ALARM);
@@ -95,17 +106,23 @@ export default function DashboardCards() {
       const detail = (event as CustomEvent<OnboardingProfile>).detail;
       if (detail) setProfile(normalizeOnboardingProfile(detail));
     };
+    const onSleep = (event: Event) => {
+      const detail = (event as CustomEvent<SleepLogRecord[]>).detail;
+      if (Array.isArray(detail)) setSleepLogs(deduplicateSleepLogs(detail));
+    };
 
     window.addEventListener(HABITS_UPDATED_EVENT, onHabits);
     window.addEventListener(WORKOUT_ANALYTICS_UPDATED_EVENT, onWorkouts);
     window.addEventListener("collective-wellness:alarm-updated", onAlarm);
     window.addEventListener("collective-wellness:profile-updated", onProfile);
+    window.addEventListener(SLEEP_LOGS_UPDATED_EVENT, onSleep);
     return () => {
       active = false;
       window.removeEventListener(HABITS_UPDATED_EVENT, onHabits);
       window.removeEventListener(WORKOUT_ANALYTICS_UPDATED_EVENT, onWorkouts);
       window.removeEventListener("collective-wellness:alarm-updated", onAlarm);
       window.removeEventListener("collective-wellness:profile-updated", onProfile);
+      window.removeEventListener(SLEEP_LOGS_UPDATED_EVENT, onSleep);
     };
   }, [ready, userScope]);
 
@@ -126,6 +143,8 @@ export default function DashboardCards() {
     [effectiveProfile, habitLogs, todayKey, workoutAnalytics],
   );
 
+  const sleepSummary = useMemo(() => computeSleepSummary(sleepLogs, todayKey), [sleepLogs, todayKey]);
+
   const cards = useMemo(
     () => [
       {
@@ -136,11 +155,27 @@ export default function DashboardCards() {
         icon: "fitness" as PillarIconName,
         tone: "green" as const,
         badge: `${effectiveProfile.workoutDays}d split · ${liveStats.sessionsCompletedThisWeek}/${effectiveProfile.workoutDays} done`,
-        description: "Dynamic splits, set tracking, form guides & live tonnage.",
+        description: "Dynamic splits, 12 activities, form guides & live tonnage.",
         visual: "ring" as const,
         percent: liveStats.weeklyWorkoutConsistencyPercent,
         ringColor: "var(--green)",
         ringLabel: `${liveStats.sessionsCompletedThisWeek}/${effectiveProfile.workoutDays}`,
+      },
+      {
+        id: "sleep",
+        title: "Sleep",
+        tag: "REST",
+        href: "/sleep",
+        icon: "sleep" as PillarIconName,
+        tone: "plum" as const,
+        badge: sleepSummary.latestLog
+          ? `Score ${sleepSummary.latestLog.sleepScore} · ${formatSleepDuration(sleepSummary.latestLog.durationMinutes)}`
+          : "Bedtime, CPAP & wind-down",
+        description: "Sleep score, bedtime/wake windows, CPAP tracking & evening routine.",
+        visual: "ring" as const,
+        percent: sleepSummary.latestLog?.sleepScore ?? 0,
+        ringColor: "var(--plum)",
+        ringLabel: sleepSummary.latestLog ? `${sleepSummary.latestLog.sleepScore}` : "--",
       },
       {
         id: "habits",
@@ -213,7 +248,7 @@ export default function DashboardCards() {
         barMeta: "National & 50-state social services",
       },
     ],
-    [alarmTime, eatingRange, effectiveProfile, liveStats],
+    [alarmTime, eatingRange, effectiveProfile, liveStats, sleepSummary],
   );
 
   return (

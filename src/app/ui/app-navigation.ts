@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 export const APP_TABS = [
   { label: "Dashboard", href: "/" },
   { label: "Fitness", href: "/fitness" },
+  { label: "Sleep", href: "/sleep" },
   { label: "Mind", href: "/mindfulness" },
   { label: "Habits", href: "/habits" },
   { label: "Nutrition", href: "/nutrition" },

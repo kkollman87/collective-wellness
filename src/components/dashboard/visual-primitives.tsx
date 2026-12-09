@@ -5,6 +5,7 @@ import type { CSSProperties } from "react";
 export type PillarIconName =
   | "dashboard"
   | "fitness"
+  | "sleep"
   | "mind"
   | "habits"
   | "nutrition"
@@ -136,6 +137,20 @@ export function PillarMiniIcon({ name, size = 18, className }: PillarMiniIconPro
           <rect x="6.5" y="6.5" width="2.5" height="11" rx="1.2" fill="var(--green)" />
           <rect x="15" y="6.5" width="2.5" height="11" rx="1.2" fill="var(--green)" />
           <path d="M9 12H15" stroke="var(--terracotta)" strokeWidth="2.2" strokeLinecap="round" />
+        </svg>
+      );
+    case "sleep":
+      return (
+        <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="M15.8 14.9A6.8 6.8 0 0 1 9.1 8.2a6.8 6.8 0 0 1 1.4-4.1A7.5 7.5 0 1 0 19.9 13.5a6.8 6.8 0 0 1-4.1 1.4Z"
+            fill="#efe8f0"
+            stroke="var(--plum)"
+            strokeWidth="1.7"
+            strokeLinejoin="round"
+          />
+          <path d="M16.5 4.8L17.2 6.5L19 7.2L17.2 7.9L16.5 9.6L15.8 7.9L14 7.2L15.8 6.5L16.5 4.8Z" fill="var(--honey)" />
+          <circle cx="19.5" cy="10.2" r="1" fill="var(--teal)" />
         </svg>
       );
     case "mind":
