@@ -34,6 +34,7 @@ jobs:
         run: npm run security:check
       - name: Typecheck & Lint
         run: |
+          npx next typegen
           npx tsc --noEmit
           npm run lint
       - name: Install Playwright Chromium

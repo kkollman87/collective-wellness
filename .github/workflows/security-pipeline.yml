@@ -38,6 +38,7 @@ jobs:
         run: npm run security:check
       - name: Verify TypeScript & ESLint
         run: |
+          npx next typegen
           npx tsc --noEmit
           npm run lint
       - name: Run Wearable HMAC & API Resilience Unit Tests
