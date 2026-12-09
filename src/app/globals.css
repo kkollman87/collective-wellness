@@ -672,3 +672,56 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .activity-category-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sh-quick-access-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Guided Breathing Exercise (4-7-8 & Box Breathing) + Curated Meditation Links */
+.today-hub-breathe-btn { background: #e8f3f2; border-color: #bddad7; color: #245150; font-weight: 700; }
+.today-hub-breathe-btn:hover { background: #d9ecea; border-color: var(--teal); }
+.mindfulness-breathing-card { margin: 20px 0 22px; padding: 20px; background: linear-gradient(135deg, #ffffff 0%, #eef6f5 55%, #f6f2e8 100%); border-color: #cfe0de; gap: 14px; }
+.mindfulness-breathing-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex-wrap: wrap; }
+.mindfulness-breathing-head h2 { margin: 3px 0 4px; font-size: 20px; color: var(--ink); }
+.mindfulness-breathing-head .group-hint { margin: 0; font-size: 13px; color: #53605f; max-width: 54ch; }
+.mindfulness-breathing-launch { white-space: nowrap; }
+.breathing-exercise { display: flex; flex-direction: column; gap: 14px; }
+.breathing-controls-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.breathing-cycle-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+.breathing-cycle-btn { padding: 6px 11px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: #5c5252; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; transition: border-color .15s ease, background .15s ease; }
+.breathing-cycle-btn.selected { border-color: var(--teal); background: #e2efef; color: #245150; font-weight: 700; }
+.breathing-cadence-note { margin: 0; font-size: 12.5px; color: #53605f; }
+.breathing-cadence-note strong { color: var(--ink); }
+.breathing-stage { display: grid; grid-template-columns: 164px minmax(0, 1fr); gap: 18px; align-items: center; padding: 14px 16px; border-radius: 16px; background: rgba(255, 255, 255, 0.88); border: 1px solid #dbe7e5; }
+.breathing-orb-shell { position: relative; width: 148px; height: 148px; margin: 0 auto; display: flex; align-items: center; justify-content: center; }
+.breathing-orb-halo { position: absolute; inset: 4px; border-radius: 50%; background: radial-gradient(circle, rgba(67, 129, 127, 0.24) 0%, rgba(83, 106, 80, 0.06) 72%, transparent 100%); transition: transform .28s linear, background .3s ease; }
+.breathing-orb-core { position: relative; z-index: 1; width: 122px; height: 122px; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: linear-gradient(145deg, #43817f 0%, #536a50 100%); color: #fff; box-shadow: 0 12px 26px rgba(67, 129, 127, 0.24); transition: transform .28s linear, background .3s ease, box-shadow .3s ease; }
+.breathing-orb-core.phase-inhale { background: linear-gradient(145deg, #43817f 0%, #5e9694 100%); box-shadow: 0 14px 30px rgba(67, 129, 127, 0.34); }
+.breathing-orb-core.phase-hold-in, .breathing-orb-core.phase-hold-out { background: linear-gradient(145deg, #50364f 0%, #6d4f6c 100%); box-shadow: 0 12px 26px rgba(80, 54, 79, 0.28); }
+.breathing-orb-core.phase-exhale { background: linear-gradient(145deg, #536a50 0%, #718064 100%); box-shadow: 0 10px 22px rgba(83, 106, 80, 0.26); }
+.breathing-orb-core.phase-complete { background: linear-gradient(145deg, #536a50 0%, #43817f 100%); }
+.breathing-orb-phase { font-size: 11px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; opacity: 0.92; }
+.breathing-orb-seconds { font-size: 26px; font-weight: 750; line-height: 1.05; }
+.breathing-readout { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.breathing-instruction { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink); line-height: 1.4; }
+.breathing-phase-steps { display: flex; flex-wrap: wrap; gap: 6px; }
+.breathing-phase-pill { padding: 4px 9px; border-radius: 999px; background: #f3ede2; border: 1px solid #e4d9c8; font-size: 11px; font-weight: 600; color: #5c5252; }
+.breathing-phase-pill.active { background: #e2efef; border-color: var(--teal); color: #1e4b4a; font-weight: 700; }
+.breathing-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.breathing-start-btn { min-width: 144px; }
+.breathing-modal-backdrop { position: fixed; inset: 0; z-index: 95; background: rgba(48, 38, 51, 0.52); backdrop-filter: blur(5px); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.breathing-modal-panel { width: min(640px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; padding: 22px 24px; border-radius: 22px; background: linear-gradient(180deg, #ffffff 0%, #f8f6ef 100%); border: 1px solid #dbe4e2; box-shadow: 0 24px 56px rgba(48, 38, 51, 0.24); display: flex; flex-direction: column; gap: 16px; }
+.breathing-modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.breathing-modal-head h2 { margin: 2px 0 0; font-size: 21px; color: var(--ink); }
+.breathing-modal-close { flex-shrink: 0; }
+.curated-meditation-links { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.curated-meditation-links .eyebrow { margin: 0; }
+.curated-meditation-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.curated-meditation-link { display: flex; flex-direction: column; gap: 2px; padding: 9px 12px; border-radius: 12px; border: 1px solid var(--line); background: #fff; font-size: 12.5px; font-weight: 600; color: var(--ink); transition: border-color .15s ease, background .15s ease; }
+.curated-meditation-link small { font-size: 11px; font-weight: 500; color: var(--green); }
+.curated-meditation-link:hover { border-color: var(--green); background: #f4f8f1; }
+
+@media (max-width: 640px) {
+  .mindfulness-breathing-card { padding: 14px; }
+  .breathing-stage { grid-template-columns: 1fr; text-align: center; }
+  .breathing-readout { align-items: center; }
+  .breathing-phase-steps { justify-content: center; }
+  .breathing-modal-panel { padding: 16px; border-radius: 18px; }
+  .curated-meditation-list { grid-template-columns: 1fr; }
+}

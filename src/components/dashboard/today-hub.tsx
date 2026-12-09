@@ -68,6 +68,7 @@ import {
   SLEEP_LOGS_UPDATED_EVENT,
   type SleepLogRecord,
 } from "../../lib/sleep";
+import { BreathingExerciseModal } from "../habits/breathing-exercise";
 import TodaySleepCard from "../sleep/today-sleep-card";
 import FiveWeekTracker from "../workouts/five-week-tracker";
 import { HorizontalProgressBar, PillarMiniIcon, ProgressRing } from "./visual-primitives";
@@ -106,6 +107,7 @@ export default function TodayHub() {
   const [eventRsvps, setEventRsvps] = useState<Record<string, RsvpStatus>>({});
   const [calendarAppointments, setCalendarAppointments] = useState<CalendarAppointment[]>([]);
   const [ready, setReady] = useState(false);
+  const [breathingOpen, setBreathingOpen] = useState(false);
   const [saveStatus, setSaveStatus] = useState("");
   const [saveWarning, setSaveWarning] = useState(false);
 
@@ -552,6 +554,16 @@ export default function TodayHub() {
           </Link>
           <button
             type="button"
+            className="secondary-button today-hub-breathe-btn sh-pill-action"
+            data-testid="today-breathing-trigger"
+            aria-label="Start guided breathing exercise (4-7-8 or box breathing)"
+            onClick={() => setBreathingOpen(true)}
+          >
+            <PillarMiniIcon name="mind" size={14} />
+            <span>Breathe</span>
+          </button>
+          <button
+            type="button"
             className="secondary-button today-hub-quiz-btn sh-pill-action"
             data-testid="today-hub-questionnaire-button"
             onClick={openQuestionnaire}
@@ -835,6 +847,11 @@ export default function TodayHub() {
         statusMessage={saveStatus}
         statusWarning={saveWarning}
         onChangeStartDate={(nextDate) => void updateCycleDate(nextDate)}
+      />
+
+      <BreathingExerciseModal
+        open={breathingOpen}
+        onClose={() => setBreathingOpen(false)}
       />
     </section>
   );

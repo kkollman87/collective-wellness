@@ -20,6 +20,7 @@ import {
 import { dailyMeditations, meditationEmbedUrl, meditationWatchUrl } from "../../lib/mindfulness";
 import { TIMEZONE_OPTIONS, isValidTimezone } from "../../lib/onboarding-profile";
 import RealtimeAnalyticsPanel from "../analytics/realtime-analytics-panel";
+import { BreathingExerciseModal } from "./breathing-exercise";
 
 type HabitsApiResponse = {
   timezone?: string;
@@ -45,6 +46,7 @@ export default function HabitTracker() {
   const [logs, setLogs] = useState<HabitCheckInRecord[]>([]);
   const [statusMessage, setStatusMessage] = useState<string>("");
   const [statusWarning, setStatusWarning] = useState<boolean>(false);
+  const [breathingOpen, setBreathingOpen] = useState<boolean>(false);
 
   const mountedRef = useRef(true);
   const userToggledRef = useRef(false);
@@ -588,12 +590,50 @@ export default function HabitTracker() {
               >
                 Mark 10-min meditation complete <span aria-hidden="true">✓</span>
               </button>
+              <button
+                type="button"
+                className="secondary-button"
+                data-testid="habits-breathing-trigger"
+                onClick={() => setBreathingOpen(true)}
+              >
+                Instant breathing exercise (4-7-8 / Box)
+              </button>
               <Link className="text-link" href="/mindfulness">
                 See all 3 daily picks →
               </Link>
             </div>
+            {todayMeditations.length > 1 && (
+              <div className="curated-meditation-links" data-testid="habits-curated-meditation-links">
+                <span className="eyebrow">MORE CURATED RECOMMENDATIONS</span>
+                <ul className="curated-meditation-list">
+                  {todayMeditations.slice(1).map((video) => (
+                    <li key={video.id}>
+                      <a
+                        href={meditationWatchUrl(video.id)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="curated-meditation-link"
+                        data-testid="habits-curated-meditation-link"
+                      >
+                        <span>{video.title}</span>
+                        <small>{video.channel} · {video.durationMinutes} min ↗</small>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </section>
         )}
+
+        <BreathingExerciseModal
+          open={breathingOpen}
+          onClose={() => setBreathingOpen(false)}
+          onCompleteSession={() => {
+            void recordCheckIn("meditation", todayKey, true);
+            setBreathingOpen(false);
+          }}
+        />
 
         <Link className="text-link" href="/">← Back to dashboard</Link>
       </section>

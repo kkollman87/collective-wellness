@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import CalendarSyncPanel from "../../components/calendar/calendar-sync-panel";
+import { BreathingExercise, BreathingExerciseModal } from "../../components/habits/breathing-exercise";
 import { getLocalCalendarDate } from "../../lib-date";
 import { formatAgendaTime } from "../../lib/calendar-agenda";
 import { dailyMeditations, meditationEmbedUrl, meditationWatchUrl } from "../../lib/mindfulness";
@@ -29,6 +30,7 @@ export default function MindfulnessRecovery() {
   const [clock, setClock] = useState("");
   const [notificationState, setNotificationState] = useState<string>("checking");
   const [androidBridgeReady, setAndroidBridgeReady] = useState<boolean>(false);
+  const [breathingModalOpen, setBreathingModalOpen] = useState<boolean>(false);
   const todayVideos = dateKey ? dailyMeditations(dateKey) : [];
 
   useEffect(() => {
@@ -154,6 +156,36 @@ export default function MindfulnessRecovery() {
         <p className="eyebrow">MINDFULNESS</p>
         <h1>Make room to reset.</h1>
         <p className="hero-copy">A small daily pause can help you return to the day with more ease.</p>
+
+        <section
+          className="mindfulness-breathing-card sh-card"
+          aria-label="Instant guided breathing exercise"
+          data-testid="mindfulness-breathing-section"
+        >
+          <div className="mindfulness-breathing-head">
+            <div>
+              <p className="eyebrow">ON-DEMAND BREATHING RESET</p>
+              <h2>Guided 4-7-8 &amp; Box Breathing</h2>
+              <p className="group-hint">
+                Follow the expanding and settling orb for immediate inhale–hold–exhale pacing anytime stress spikes.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="primary-link mindfulness-breathing-launch"
+              data-testid="mindfulness-breathing-trigger"
+              onClick={() => setBreathingModalOpen(true)}
+            >
+              Instant calm timer <span aria-hidden="true">↗</span>
+            </button>
+          </div>
+          <BreathingExercise testIdPrefix="mindfulness-breathing" />
+        </section>
+
+        <BreathingExerciseModal
+          open={breathingModalOpen}
+          onClose={() => setBreathingModalOpen(false)}
+        />
 
         <section className="meditation-alarm" aria-label="Local meditation alarm settings" data-testid="meditation-alarm-settings">
           <div>
