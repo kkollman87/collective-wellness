@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import ActivityLogger from "./activity-logger";
 import ExerciseFormDiagram from "./exercise-form-diagram";
 import FiveWeekTracker from "./five-week-tracker";
 import RealtimeAnalyticsPanel from "../analytics/realtime-analytics-panel";
+import type { LoggedActivity } from "../../lib/activities";
 import {
   computeFiveWeekCycleProgress,
   formatLocalDateDisplay,
@@ -88,6 +90,8 @@ export default function WorkoutPlanner() {
   });
   const [experience, setExperience] = useState<ExperienceLevel>("Intermediate");
   const [targetMuscles, setTargetMuscles] = useState<string[]>(["Chest", "Back", "Thighs", "Core"]);
+  const [connectedWearables, setConnectedWearables] = useState<string[]>([]);
+  const [serverActivities, setServerActivities] = useState<LoggedActivity[]>([]);
   const [days, setDays] = useState<WorkoutDayPlan[]>(() => {
     const now = getLocalCalendarDate();
     const initialWeek = computeFiveWeekCycleProgress(now.dateKey, now.dateKey).currentWeek;
@@ -151,6 +155,7 @@ export default function WorkoutPlanner() {
       const nextZones = normalized.targetZones.length > 0 ? normalized.targetZones : targetMuscles;
       setFrequency(nextFreq);
       setTargetMuscles(nextZones);
+      setConnectedWearables(normalized.hardware);
       rebuildProgram(nextFreq, week, experience, nextZones);
     };
     window.addEventListener("collective-wellness:profile-updated", handleProfileUpdated);
@@ -167,6 +172,7 @@ export default function WorkoutPlanner() {
       const localAnalytics = loadUserWorkoutAnalytics(localStorage, userScope);
       let resolvedFreq = [2, 3, 4, 5].includes(localProfile.workoutDays) ? localProfile.workoutDays : 3;
       let resolvedZones = localProfile.targetZones.length > 0 ? localProfile.targetZones : ["Chest", "Back", "Thighs", "Core"];
+      let resolvedWearables = localProfile.hardware;
       let resolvedCycleStart = loadCycleStartDate(localStorage, userScope) ?? currentToday.dateKey;
 
       if (userScope) {
@@ -189,6 +195,7 @@ export default function WorkoutPlanner() {
               const normalized = normalizeOnboardingProfile(settings.onboardingProfile);
               resolvedFreq = [2, 3, 4, 5].includes(normalized.workoutDays) ? normalized.workoutDays : resolvedFreq;
               if (normalized.targetZones.length > 0) resolvedZones = normalized.targetZones;
+              if (normalized.hardware.length > 0) resolvedWearables = normalized.hardware;
             }
           }
         } catch {
@@ -200,7 +207,7 @@ export default function WorkoutPlanner() {
 
       if (userScope) {
         try {
-          const response = await fetch(`/api/workouts?frequency=${resolvedFreq}&week=${resolvedWeek}&experience=Intermediate`, {
+          const response = await fetch(`/api/workouts?frequency=${resolvedFreq}&week=${resolvedWeek}&experience=Intermediate&localDate=${encodeURIComponent(currentToday.dateKey)}`, {
             credentials: "same-origin",
             cache: "no-store",
             signal: controller.signal,
@@ -211,12 +218,15 @@ export default function WorkoutPlanner() {
               week?: number;
               experience?: ExperienceLevel;
               days?: WorkoutDayPlan[];
+              activities?: LoggedActivity[];
             };
             if (!controller.signal.aborted && !userEditedRef.current && data.days?.length) {
               setToday(currentToday);
               setCycleStartDate(resolvedCycleStart);
               setCycleReady(true);
               setAnalytics(localAnalytics);
+              setConnectedWearables(resolvedWearables);
+              if (Array.isArray(data.activities)) setServerActivities(data.activities);
               if (typeof data.frequency === "number") setFrequency(data.frequency);
               setWeek(typeof data.week === "number" ? data.week : resolvedWeek);
               if (data.experience) setExperience(data.experience);
@@ -235,6 +245,7 @@ export default function WorkoutPlanner() {
       setCycleStartDate(resolvedCycleStart);
       setCycleReady(true);
       setAnalytics(localAnalytics);
+      setConnectedWearables(resolvedWearables);
       setFrequency(resolvedFreq);
       setWeek(resolvedWeek);
       setTargetMuscles(resolvedZones);
@@ -477,10 +488,10 @@ export default function WorkoutPlanner() {
   return (
     <main className="page-shell subpage-shell">
       <section className="subpage-panel workout-planner-panel">
-        <p className="eyebrow">FITNESS &amp; MOVEMENT</p>
+        <p className="eyebrow">ACTIVITY &amp; WORKOUTS HUB</p>
         <h1>Move with intention.</h1>
         <p className="hero-copy">
-          Track sets and reps in real time, watch YouTube form demos, toggle visual movement diagrams, and save completed sessions straight into your analytics.
+          Log everyday movement across 12 activity categories, track sets and reps in real time, watch YouTube form demos, and sync wearable steps, active minutes, and calories to your Today Hub.
         </p>
 
         <section className="today-focus-banner" aria-label="Today's scheduled workout" data-testid="workout-today-banner">
@@ -574,6 +585,14 @@ export default function WorkoutPlanner() {
           statusWarning={cycleStatusWarning}
           onChangeStartDate={(nextDate) => void handleCycleStartDateChange(nextDate)}
           onSelectWeek={(nextWeek) => handleConfigChange(frequency, nextWeek, experience)}
+        />
+
+        <ActivityLogger
+          userScope={userScope}
+          todayDateKey={today.dateKey}
+          connectedWearables={connectedWearables}
+          initialServerActivities={serverActivities}
+          workoutAnalytics={analytics}
         />
 
         <div className="workout-controls">

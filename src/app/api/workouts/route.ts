@@ -10,6 +10,14 @@ import { sql } from "../../../lib/db";
 import { normalizeOnboardingProfile } from "../../../lib/onboarding-profile";
 import { SESSION_COOKIE, verifySessionToken } from "../../../lib/session";
 import {
+  computeDailyWearableActivityMetrics,
+  deduplicateActivities,
+  normalizeLoggedActivity,
+  validateActivityLogInput,
+  type LoggedActivity,
+} from "../../../lib/activities";
+import { getLocalCalendarDate } from "../../../lib-date";
+import {
   buildWorkoutProgram,
   calculateDayVolume,
   calculateProgramVolume,
@@ -163,6 +171,8 @@ type StoredWorkoutRow = {
   day_key: string;
   local_date: string;
   notes: {
+    kind?: string;
+    activity?: LoggedActivity;
     week?: number;
     experience?: ExperienceLevel;
     exercises?: WorkoutExercise[];
@@ -206,9 +216,23 @@ export async function GET(request: Request) {
   ) as StoredWorkoutRow[];
 
   const latestByDay = new Map<string, StoredWorkoutRow>();
+  const rawActivities: LoggedActivity[] = [];
   for (const row of logRows) {
+    if (row.day_key.startsWith("activity:") || row.notes?.kind === "activity") {
+      const normalized = normalizeLoggedActivity(row.notes?.activity);
+      if (normalized) rawActivities.push(normalized);
+      continue;
+    }
     if (!latestByDay.has(row.day_key)) latestByDay.set(row.day_key, row);
   }
+  const activities = deduplicateActivities(rawActivities);
+  const todayDateParam = url.searchParams.get("localDate");
+  const resolvedTodayDate = isValidIsoDate(todayDateParam) ? todayDateParam : getLocalCalendarDate().dateKey;
+  const todayMetrics = computeDailyWearableActivityMetrics({
+    activities,
+    todayDateKey: resolvedTodayDate,
+    connectedWearables: profile.hardware,
+  });
 
   const program = buildWorkoutProgram({
     frequency,
@@ -239,14 +263,18 @@ export async function GET(request: Request) {
       experience,
       days: mergedDays,
       volume: calculateProgramVolume(mergedDays),
-      recentLogs: logRows.map((row) => ({
-        id: row.id,
-        dayKey: row.day_key,
-        localDate: row.local_date,
-        completed: Boolean(row.completed),
-        volume: Array.isArray(row.notes?.exercises) ? calculateDayVolume(row.notes.exercises) : row.notes?.volume ?? null,
-        updatedAt: row.updated_at ?? null,
-      })),
+      activities,
+      todayMetrics,
+      recentLogs: logRows
+        .filter((row) => !row.day_key.startsWith("activity:") && row.notes?.kind !== "activity")
+        .map((row) => ({
+          id: row.id,
+          dayKey: row.day_key,
+          localDate: row.local_date,
+          completed: Boolean(row.completed),
+          volume: Array.isArray(row.notes?.exercises) ? calculateDayVolume(row.notes.exercises) : row.notes?.volume ?? null,
+          updatedAt: row.updated_at ?? null,
+        })),
     },
     { headers: NO_STORE_HEADERS },
   );
@@ -263,6 +291,17 @@ async function saveWorkout(request: Request) {
     const parsed = await parseJsonObject(request);
     if (!parsed.ok) return parsed.response;
     const body = parsed.body as {
+      kind?: unknown;
+      category?: unknown;
+      durationMinutes?: unknown;
+      distance?: unknown;
+      distanceUnit?: unknown;
+      steps?: unknown;
+      activeCalories?: unknown;
+      wearableSource?: unknown;
+      notes?: unknown;
+      id?: unknown;
+      loggedAtIso?: unknown;
       dayKey?: unknown;
       localDate?: unknown;
       week?: unknown;
@@ -270,6 +309,41 @@ async function saveWorkout(request: Request) {
       exercises?: unknown;
       completed?: unknown;
     };
+
+  if (body.kind === "activity") {
+    const validatedActivity = validateActivityLogInput(body);
+    if (!validatedActivity.ok) {
+      return Response.json({ error: validatedActivity.error }, { status: 400, headers: NO_STORE_HEADERS });
+    }
+    const activity = validatedActivity.data;
+    const activityDayKey = `activity:${activity.id}`;
+    const activityNotesJson = JSON.stringify({ kind: "activity", activity });
+
+    const rows = await withWorkoutSchemaHeal(
+      () => sql`INSERT INTO workout_logs (user_id, day_key, local_date, notes, completed, updated_at)
+        VALUES (${userId}, ${activityDayKey}, ${activity.localDate}::date, ${activityNotesJson}::jsonb, TRUE, NOW())
+        ON CONFLICT (user_id, day_key, local_date) DO UPDATE SET
+          notes = EXCLUDED.notes,
+          completed = TRUE,
+          updated_at = NOW()
+        RETURNING id, day_key, local_date::text AS local_date, completed, updated_at::text AS updated_at`,
+    );
+
+    const saved = rows[0] as { id: string; day_key: string; local_date: string; completed: boolean; updated_at: string } | undefined;
+    return Response.json(
+      {
+        activity,
+        log: {
+          id: saved?.id ?? activity.id,
+          dayKey: saved?.day_key ?? activityDayKey,
+          localDate: saved?.local_date ?? activity.localDate,
+          completed: true,
+          updatedAt: saved?.updated_at ?? activity.loggedAtIso,
+        },
+      },
+      { headers: NO_STORE_HEADERS },
+    );
+  }
 
   const dayKey = typeof body.dayKey === "string" ? body.dayKey.trim() : "";
   if (!/^day-[1-5]$/.test(dayKey)) {
@@ -340,4 +414,24 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   return saveWorkout(request);
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const userId = await sessionUserId();
+    if (!userId) return Response.json({ error: "Sign in to remove activity logs." }, { status: 401, headers: NO_STORE_HEADERS });
+
+    const url = new URL(request.url);
+    const activityId = url.searchParams.get("activityId")?.trim() ?? "";
+    if (!activityId || !/^[a-zA-Z0-9:_-]{4,80}$/.test(activityId)) {
+      return Response.json({ error: "Valid activityId query parameter is required." }, { status: 400, headers: NO_STORE_HEADERS });
+    }
+    const activityDayKey = activityId.startsWith("activity:") ? activityId : `activity:${activityId}`;
+    await withWorkoutSchemaHeal(
+      () => sql`DELETE FROM workout_logs WHERE user_id = ${userId} AND day_key = ${activityDayKey}`,
+    );
+    return Response.json({ ok: true, deletedId: activityId }, { headers: NO_STORE_HEADERS });
+  } catch (error) {
+    return handleApiError(error, "workouts/DELETE", "Unable to remove activity log right now.");
+  }
 }

@@ -10,6 +10,14 @@ import {
   resolveWeeklySplitSchedule,
   saveCycleStartDate,
 } from "../../lib-date";
+import {
+  ACTIVITY_LOGS_UPDATED_EVENT,
+  computeDailyWearableActivityMetrics,
+  deduplicateActivities,
+  loadLocalActivityLogs,
+  saveLocalActivityLogs,
+  type LoggedActivity,
+} from "../../lib/activities";
 import { useAuth } from "../../lib/auth-provider";
 import {
   buildConsolidatedAgenda,
@@ -80,6 +88,7 @@ export default function TodayHub() {
   const [hydratedProfile, setHydratedProfile] = useState<OnboardingProfile>(() => normalizeOnboardingProfile(undefined));
   const [savedAlarmOverride, setSavedAlarmOverride] = useState<string>("");
   const [habitLogs, setHabitLogs] = useState<HabitCheckInRecord[]>([]);
+  const [activityLogs, setActivityLogs] = useState<LoggedActivity[]>([]);
   const [workoutAnalytics, setWorkoutAnalytics] = useState<UserWorkoutAnalytics>(() => createEmptyWorkoutAnalytics());
   const [localEvents, setLocalEvents] = useState<CommunityEvent[]>(() =>
     buildCuratedCommunityEvents(getLocalCalendarDate().dateKey),
@@ -130,17 +139,25 @@ export default function TodayHub() {
         setWorkoutAnalytics(detail);
       }
     };
+    const handleActivityLogsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<LoggedActivity[]>).detail;
+      if (Array.isArray(detail)) {
+        setActivityLogs(deduplicateActivities(detail));
+      }
+    };
     window.addEventListener("collective-wellness:profile-updated", handleProfileUpdated);
     window.addEventListener("collective-wellness:calendar-updated", handleCalendarUpdated);
     window.addEventListener("collective-wellness:alarm-updated", handleAlarmUpdated);
     window.addEventListener("collective-wellness:habits-updated", handleHabitsUpdated);
     window.addEventListener(WORKOUT_ANALYTICS_UPDATED_EVENT, handleWorkoutUpdated);
+    window.addEventListener(ACTIVITY_LOGS_UPDATED_EVENT, handleActivityLogsUpdated);
     return () => {
       window.removeEventListener("collective-wellness:profile-updated", handleProfileUpdated);
       window.removeEventListener("collective-wellness:calendar-updated", handleCalendarUpdated);
       window.removeEventListener("collective-wellness:alarm-updated", handleAlarmUpdated);
       window.removeEventListener("collective-wellness:habits-updated", handleHabitsUpdated);
       window.removeEventListener(WORKOUT_ANALYTICS_UPDATED_EVENT, handleWorkoutUpdated);
+      window.removeEventListener(ACTIVITY_LOGS_UPDATED_EVENT, handleActivityLogsUpdated);
     };
   }, []);
 
@@ -159,6 +176,7 @@ export default function TodayHub() {
       const localStart = loadCycleStartDate(window.localStorage, userScope) ?? currentLocal.dateKey;
       const localProfile = loadOnboardingProfile(window.localStorage, userScope);
       const localHabits = loadLocalHabitLogs(window.localStorage, userScope);
+      const localActivities = loadLocalActivityLogs(window.localStorage, userScope);
       const localWorkoutStats = safeLoadWorkoutAnalytics(window.localStorage, userScope);
       const localRsvps = loadLocalEventRsvps(window.localStorage, userScope);
       const syncedCalendar = loadSyncedCalendarAppointments(window.localStorage, userScope);
@@ -167,12 +185,13 @@ export default function TodayHub() {
       let resolvedStart = localStart;
       let resolvedProfile = localProfile;
       let resolvedHabitLogs = localHabits;
+      let resolvedActivityLogs = localActivities;
       let resolvedEvents = buildCuratedCommunityEvents(currentLocal.dateKey);
       let resolvedRsvps = localRsvps;
       let resolvedCalendar = syncedCalendar;
 
       if (user) {
-        const [settingsResult, habitsResult, eventsResult, calendarResult] = await Promise.allSettled([
+        const [settingsResult, habitsResult, eventsResult, calendarResult, workoutsResult] = await Promise.allSettled([
           fetch("/api/settings", {
             credentials: "same-origin",
             cache: "no-store",
@@ -200,6 +219,13 @@ export default function TodayHub() {
             signal: controller.signal,
           }).then(async (res) => (res.ok ? (res.json() as Promise<{
             appointments?: CalendarAppointment[];
+          }>) : null)),
+          fetch(`/api/workouts?localDate=${encodeURIComponent(currentLocal.dateKey)}`, {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal,
+          }).then(async (res) => (res.ok ? (res.json() as Promise<{
+            activities?: LoggedActivity[];
           }>) : null)),
         ]);
 
@@ -239,6 +265,14 @@ export default function TodayHub() {
           resolvedCalendar = [...mergedMap.values()];
           saveSyncedCalendarAppointments(resolvedCalendar, window.localStorage, userScope);
         }
+
+        if (workoutsResult.status === "fulfilled" && Array.isArray(workoutsResult.value?.activities)) {
+          resolvedActivityLogs = saveLocalActivityLogs(
+            deduplicateActivities([...workoutsResult.value.activities, ...localActivities]),
+            window.localStorage,
+            userScope,
+          );
+        }
       }
 
       if (!active || controller.signal.aborted) return;
@@ -246,6 +280,7 @@ export default function TodayHub() {
       setCycleDate(resolvedStart);
       setHydratedProfile(resolvedProfile);
       setSavedAlarmOverride(savedAlarm);
+      setActivityLogs(resolvedActivityLogs);
       setWorkoutAnalytics(localWorkoutStats);
       if (!userToggledHabitRef.current) {
         habitLogsRef.current = resolvedHabitLogs;
@@ -417,6 +452,17 @@ export default function TodayHub() {
     [dailyHabits, habitLogs, today.dateKey, workoutAnalytics, workoutDays],
   );
 
+  const wearableMetrics = useMemo(
+    () =>
+      computeDailyWearableActivityMetrics({
+        activities: activityLogs,
+        workoutAnalytics,
+        todayDateKey: today.dateKey,
+        connectedWearables: effectiveProfile.hardware,
+      }),
+    [activityLogs, effectiveProfile.hardware, today.dateKey, workoutAnalytics],
+  );
+
   const consolidatedAgenda = useMemo(
     () =>
       buildConsolidatedAgenda({
@@ -477,6 +523,78 @@ export default function TodayHub() {
           </Link>
         </div>
       </header>
+
+      <section
+        className="today-wearable-strip sh-card"
+        aria-label="Daily wearable activity metrics"
+        data-testid="today-activity-metrics"
+      >
+        <div className="today-wearable-source">
+          <span className="sh-mini-icon-box tone-teal" aria-hidden="true">
+            <PillarMiniIcon name="fitness" size={15} />
+          </span>
+          <div className="today-wearable-source-text">
+            <span className="eyebrow">ACTIVITY METRICS</span>
+            <span className="sh-status-badge tone-teal" data-testid="today-wearable-badge">
+              {wearableMetrics.primaryWearable}
+            </span>
+          </div>
+        </div>
+
+        <div className="today-wearable-metrics-row">
+          <div className="today-wearable-metric" data-testid="today-metric-steps">
+            <div className="today-wearable-metric-head">
+              <span className="today-wearable-label">Steps</span>
+              <strong className="today-wearable-value">
+                {wearableMetrics.steps.toLocaleString()}
+                <small> / {(wearableMetrics.stepsGoal / 1000).toFixed(0)}k</small>
+              </strong>
+            </div>
+            <HorizontalProgressBar
+              percent={wearableMetrics.stepsPercent}
+              tone="green"
+              ariaLabel="Daily steps goal progress"
+              compact
+            />
+          </div>
+
+          <div className="today-wearable-metric" data-testid="today-metric-active-minutes">
+            <div className="today-wearable-metric-head">
+              <span className="today-wearable-label">Active min</span>
+              <strong className="today-wearable-value">
+                {wearableMetrics.activeMinutes}
+                <small> / {wearableMetrics.activeMinutesGoal}m</small>
+              </strong>
+            </div>
+            <HorizontalProgressBar
+              percent={wearableMetrics.activeMinutesPercent}
+              tone="teal"
+              ariaLabel="Daily active minutes goal progress"
+              compact
+            />
+          </div>
+
+          <div className="today-wearable-metric" data-testid="today-metric-active-calories">
+            <div className="today-wearable-metric-head">
+              <span className="today-wearable-label">Active kcal</span>
+              <strong className="today-wearable-value">
+                {wearableMetrics.activeCalories.toLocaleString()}
+                <small> / {wearableMetrics.activeCaloriesGoal}</small>
+              </strong>
+            </div>
+            <HorizontalProgressBar
+              percent={wearableMetrics.activeCaloriesPercent}
+              tone="terracotta"
+              ariaLabel="Daily active calories goal progress"
+              compact
+            />
+          </div>
+        </div>
+
+        <Link className="today-tile-link today-wearable-cta" href="/fitness#activity-hub">
+          Log activity +
+        </Link>
+      </section>
 
       <div className="today-hub-grid sh-summary-grid" data-testid="today-hub-grid">
         {/* Summary Card 1: Today's Movement & Weekly Split */}
