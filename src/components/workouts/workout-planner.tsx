@@ -3,10 +3,17 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ActivityLogger from "./activity-logger";
+import BodyCompositionCard from "./body-composition-card";
 import ExerciseFormDiagram from "./exercise-form-diagram";
 import FiveWeekTracker from "./five-week-tracker";
 import RealtimeAnalyticsPanel from "../analytics/realtime-analytics-panel";
 import type { LoggedActivity } from "../../lib/activities";
+import {
+  applyBodyCompTailoringToProgram,
+  loadLocalBodyCompLogs,
+  tailorTargetZonesForBodyComp,
+  type BodyCompositionRecord,
+} from "../../lib/body-composition";
 import {
   computeFiveWeekCycleProgress,
   formatLocalDateDisplay,
@@ -92,6 +99,8 @@ export default function WorkoutPlanner() {
   const [targetMuscles, setTargetMuscles] = useState<string[]>(["Chest", "Back", "Thighs", "Core"]);
   const [connectedWearables, setConnectedWearables] = useState<string[]>([]);
   const [serverActivities, setServerActivities] = useState<LoggedActivity[]>([]);
+  const [bodyComp, setBodyComp] = useState<BodyCompositionRecord | null>(null);
+  const [serverBodyCompHistory, setServerBodyCompHistory] = useState<BodyCompositionRecord[]>([]);
   const [days, setDays] = useState<WorkoutDayPlan[]>(() => {
     const now = getLocalCalendarDate();
     const initialWeek = computeFiveWeekCycleProgress(now.dateKey, now.dateKey).currentWeek;
@@ -124,15 +133,24 @@ export default function WorkoutPlanner() {
   }, [days]);
 
   const rebuildProgram = useCallback(
-    (nextFreq: number, nextWeek: number, nextExp: ExperienceLevel, nextMuscles: string[]) => {
+    (
+      nextFreq: number,
+      nextWeek: number,
+      nextExp: ExperienceLevel,
+      nextMuscles: string[],
+      nextBodyComp: BodyCompositionRecord | null = null,
+    ) => {
+      const baseZones = nextMuscles.length > 0 ? nextMuscles : ["Chest", "Back", "Thighs", "Core"];
+      const tailoredZones = tailorTargetZonesForBodyComp(baseZones, nextBodyComp);
       const built = buildWorkoutProgram({
         frequency: nextFreq,
-        targetMuscles: nextMuscles.length > 0 ? nextMuscles : ["Chest", "Back", "Thighs", "Core"],
+        targetMuscles: tailoredZones,
         experience: nextExp,
         week: nextWeek,
       });
-      daysRef.current = built.days;
-      setDays(built.days);
+      const tailoredDays = applyBodyCompTailoringToProgram(built.days, nextBodyComp);
+      daysRef.current = tailoredDays;
+      setDays(tailoredDays);
     },
     [],
   );
@@ -156,11 +174,11 @@ export default function WorkoutPlanner() {
       setFrequency(nextFreq);
       setTargetMuscles(nextZones);
       setConnectedWearables(normalized.hardware);
-      rebuildProgram(nextFreq, week, experience, nextZones);
+      rebuildProgram(nextFreq, week, experience, nextZones, bodyComp);
     };
     window.addEventListener("collective-wellness:profile-updated", handleProfileUpdated);
     return () => window.removeEventListener("collective-wellness:profile-updated", handleProfileUpdated);
-  }, [experience, frequency, rebuildProgram, targetMuscles, week]);
+  }, [bodyComp, experience, frequency, rebuildProgram, targetMuscles, week]);
 
   useEffect(() => {
     if (!ready || userEditedRef.current) return;
@@ -170,6 +188,8 @@ export default function WorkoutPlanner() {
       const currentToday = getLocalCalendarDate();
       const localProfile = loadOnboardingProfile(localStorage, userScope);
       const localAnalytics = loadUserWorkoutAnalytics(localStorage, userScope);
+      const localBodyCompHistory = loadLocalBodyCompLogs(localStorage, userScope);
+      const localBodyComp = localBodyCompHistory[0] ?? null;
       let resolvedFreq = [2, 3, 4, 5].includes(localProfile.workoutDays) ? localProfile.workoutDays : 3;
       let resolvedZones = localProfile.targetZones.length > 0 ? localProfile.targetZones : ["Chest", "Back", "Thighs", "Core"];
       let resolvedWearables = localProfile.hardware;
@@ -219,6 +239,8 @@ export default function WorkoutPlanner() {
               experience?: ExperienceLevel;
               days?: WorkoutDayPlan[];
               activities?: LoggedActivity[];
+              bodyComposition?: BodyCompositionRecord | null;
+              bodyCompositionHistory?: BodyCompositionRecord[];
             };
             if (!controller.signal.aborted && !userEditedRef.current && data.days?.length) {
               setToday(currentToday);
@@ -227,6 +249,9 @@ export default function WorkoutPlanner() {
               setAnalytics(localAnalytics);
               setConnectedWearables(resolvedWearables);
               if (Array.isArray(data.activities)) setServerActivities(data.activities);
+              if (data.bodyComposition) setBodyComp(data.bodyComposition);
+              else if (localBodyComp) setBodyComp(localBodyComp);
+              if (Array.isArray(data.bodyCompositionHistory)) setServerBodyCompHistory(data.bodyCompositionHistory);
               if (typeof data.frequency === "number") setFrequency(data.frequency);
               setWeek(typeof data.week === "number" ? data.week : resolvedWeek);
               if (data.experience) setExperience(data.experience);
@@ -246,10 +271,11 @@ export default function WorkoutPlanner() {
       setCycleReady(true);
       setAnalytics(localAnalytics);
       setConnectedWearables(resolvedWearables);
+      setBodyComp(localBodyComp);
       setFrequency(resolvedFreq);
       setWeek(resolvedWeek);
       setTargetMuscles(resolvedZones);
-      rebuildProgram(resolvedFreq, resolvedWeek, "Intermediate", resolvedZones);
+      rebuildProgram(resolvedFreq, resolvedWeek, "Intermediate", resolvedZones, localBodyComp);
     }
 
     void hydrate();
@@ -293,7 +319,7 @@ export default function WorkoutPlanner() {
     setExperience(nextExp);
     setDayStatus({});
     setDayStatusWarning({});
-    rebuildProgram(nextFreq, nextWeek, nextExp, targetMuscles);
+    rebuildProgram(nextFreq, nextWeek, nextExp, targetMuscles, bodyComp);
   }
 
   async function handleCycleStartDateChange(nextDateKey: string) {
@@ -307,7 +333,7 @@ export default function WorkoutPlanner() {
     setWeek(nextProgress.currentWeek);
     setDayStatus({});
     setDayStatusWarning({});
-    rebuildProgram(frequency, nextProgress.currentWeek, experience, targetMuscles);
+    rebuildProgram(frequency, nextProgress.currentWeek, experience, targetMuscles, bodyComp);
 
     if (!userScope) {
       setCycleStatus("Cycle start saved on this device.");
@@ -593,6 +619,21 @@ export default function WorkoutPlanner() {
           connectedWearables={connectedWearables}
           initialServerActivities={serverActivities}
           workoutAnalytics={analytics}
+        />
+
+        <BodyCompositionCard
+          userScope={userScope}
+          todayDateKey={today.dateKey}
+          frequency={frequency}
+          week={week}
+          experience={experience}
+          initialServerRecord={bodyComp}
+          initialServerHistory={serverBodyCompHistory}
+          onBodyCompositionApplied={(record) => {
+            userEditedRef.current = true;
+            setBodyComp(record);
+            rebuildProgram(frequency, week, experience, targetMuscles, record);
+          }}
         />
 
         <div className="workout-controls">

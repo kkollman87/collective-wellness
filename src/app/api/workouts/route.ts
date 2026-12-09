@@ -16,6 +16,15 @@ import {
   validateActivityLogInput,
   type LoggedActivity,
 } from "../../../lib/activities";
+import {
+  applyBodyCompTailoringToProgram,
+  deduplicateBodyCompLogs,
+  deriveBodyCompositionWorkoutTailoring,
+  normalizeBodyCompositionRecord,
+  tailorTargetZonesForBodyComp,
+  validateBodyCompositionInput,
+  type BodyCompositionRecord,
+} from "../../../lib/body-composition";
 import { getLocalCalendarDate } from "../../../lib-date";
 import {
   buildWorkoutProgram,
@@ -173,6 +182,7 @@ type StoredWorkoutRow = {
   notes: {
     kind?: string;
     activity?: LoggedActivity;
+    bodyComposition?: BodyCompositionRecord;
     week?: number;
     experience?: ExperienceLevel;
     exercises?: WorkoutExercise[];
@@ -217,15 +227,26 @@ export async function GET(request: Request) {
 
   const latestByDay = new Map<string, StoredWorkoutRow>();
   const rawActivities: LoggedActivity[] = [];
+  const rawBodyComps: BodyCompositionRecord[] = [];
   for (const row of logRows) {
     if (row.day_key.startsWith("activity:") || row.notes?.kind === "activity") {
       const normalized = normalizeLoggedActivity(row.notes?.activity);
       if (normalized) rawActivities.push(normalized);
       continue;
     }
+    if (row.day_key.startsWith("bodycomp:") || row.notes?.kind === "body_composition") {
+      const normalized = normalizeBodyCompositionRecord(row.notes?.bodyComposition);
+      if (normalized) rawBodyComps.push(normalized);
+      continue;
+    }
     if (!latestByDay.has(row.day_key)) latestByDay.set(row.day_key, row);
   }
   const activities = deduplicateActivities(rawActivities);
+  const bodyCompositionHistory = deduplicateBodyCompLogs(rawBodyComps);
+  const latestBodyComposition = bodyCompositionHistory[0] ?? null;
+  const bodyCompositionRecommendation = latestBodyComposition
+    ? deriveBodyCompositionWorkoutTailoring(latestBodyComposition)
+    : null;
   const todayDateParam = url.searchParams.get("localDate");
   const resolvedTodayDate = isValidIsoDate(todayDateParam) ? todayDateParam : getLocalCalendarDate().dateKey;
   const todayMetrics = computeDailyWearableActivityMetrics({
@@ -234,14 +255,18 @@ export async function GET(request: Request) {
     connectedWearables: profile.hardware,
   });
 
-  const program = buildWorkoutProgram({
+  const baseTargetZones = profile.targetZones.length > 0 ? profile.targetZones : ["Chest", "Back", "Thighs", "Core"];
+  const effectiveTargetZones = tailorTargetZonesForBodyComp(baseTargetZones, latestBodyComposition);
+
+  const rawProgram = buildWorkoutProgram({
     frequency,
-    targetMuscles: profile.targetZones.length > 0 ? profile.targetZones : ["Chest", "Back", "Thighs", "Core"],
+    targetMuscles: effectiveTargetZones,
     experience,
     week,
   });
+  const tailoredDays = applyBodyCompTailoringToProgram(rawProgram.days, latestBodyComposition);
 
-  const mergedDays = program.days.map((day) => {
+  const mergedDays = tailoredDays.map((day) => {
     const saved = latestByDay.get(day.dayKey);
     const savedExercises = Array.isArray(saved?.notes?.exercises) && saved.notes.exercises.length > 0
       ? saved.notes.exercises
@@ -265,8 +290,17 @@ export async function GET(request: Request) {
       volume: calculateProgramVolume(mergedDays),
       activities,
       todayMetrics,
+      bodyComposition: latestBodyComposition,
+      bodyCompositionHistory,
+      bodyCompositionRecommendation,
       recentLogs: logRows
-        .filter((row) => !row.day_key.startsWith("activity:") && row.notes?.kind !== "activity")
+        .filter(
+          (row) =>
+            !row.day_key.startsWith("activity:") &&
+            row.notes?.kind !== "activity" &&
+            !row.day_key.startsWith("bodycomp:") &&
+            row.notes?.kind !== "body_composition",
+        )
         .map((row) => ({
           id: row.id,
           dayKey: row.day_key,
@@ -304,10 +338,15 @@ async function saveWorkout(request: Request) {
       loggedAtIso?: unknown;
       dayKey?: unknown;
       localDate?: unknown;
+      frequency?: unknown;
       week?: unknown;
       experience?: unknown;
       exercises?: unknown;
       completed?: unknown;
+      weightLb?: unknown;
+      weightKg?: unknown;
+      heightInches?: unknown;
+      bodyFatPercent?: unknown;
     };
 
   if (body.kind === "activity") {
@@ -340,6 +379,65 @@ async function saveWorkout(request: Request) {
           completed: true,
           updatedAt: saved?.updated_at ?? activity.loggedAtIso,
         },
+      },
+      { headers: NO_STORE_HEADERS },
+    );
+  }
+
+  if (body.kind === "body_composition") {
+    const validatedComp = validateBodyCompositionInput(body);
+    if (!validatedComp.ok) {
+      return Response.json({ error: validatedComp.error }, { status: 400, headers: NO_STORE_HEADERS });
+    }
+    const record = validatedComp.data;
+    const compDayKey = `bodycomp:${record.localDate}`;
+    const compNotesJson = JSON.stringify({ kind: "body_composition", bodyComposition: record });
+
+    await withWorkoutSchemaHeal(
+      () => sql`INSERT INTO workout_logs (user_id, day_key, local_date, notes, completed, updated_at)
+        VALUES (${userId}, ${compDayKey}, ${record.localDate}::date, ${compNotesJson}::jsonb, TRUE, NOW())
+        ON CONFLICT (user_id, day_key, local_date) DO UPDATE SET
+          notes = EXCLUDED.notes,
+          completed = TRUE,
+          updated_at = NOW()
+        RETURNING id, day_key, local_date::text AS local_date, completed, updated_at::text AS updated_at`,
+    );
+
+    let rawProfile: Record<string, unknown> | null | undefined;
+    try {
+      const settingsRows = await sql`SELECT onboarding_profile FROM user_settings WHERE user_id = ${userId} LIMIT 1`;
+      rawProfile = (settingsRows[0] as { onboarding_profile?: Record<string, unknown> | null } | undefined)?.onboarding_profile;
+    } catch (error) {
+      if (!isSchemaDriftError(error)) throw error;
+    }
+    const profile = normalizeOnboardingProfile(rawProfile);
+    const freqNum = [2, 3, 4, 5].includes(Number(body.frequency)) ? Number(body.frequency) : profile.workoutDays;
+    const weekVal = Number.isInteger(Number(body.week)) && Number(body.week) >= 1 && Number(body.week) <= 5
+      ? Number(body.week)
+      : 1;
+    const expVal: ExperienceLevel =
+      typeof body.experience === "string" && VALID_EXPERIENCES.includes(body.experience as ExperienceLevel)
+        ? (body.experience as ExperienceLevel)
+        : "Intermediate";
+
+    const recommendation = deriveBodyCompositionWorkoutTailoring(record);
+    const baseZones = profile.targetZones.length > 0 ? profile.targetZones : ["Chest", "Back", "Thighs", "Core"];
+    const tailoredZones = tailorTargetZonesForBodyComp(baseZones, record);
+    const rawProgram = buildWorkoutProgram({
+      frequency: freqNum,
+      targetMuscles: tailoredZones,
+      experience: expVal,
+      week: weekVal,
+    });
+    const tailoredDays = applyBodyCompTailoringToProgram(rawProgram.days, record);
+
+    return Response.json(
+      {
+        ok: true,
+        bodyComposition: record,
+        recommendation,
+        tailoredZones,
+        days: tailoredDays,
       },
       { headers: NO_STORE_HEADERS },
     );

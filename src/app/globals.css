@@ -800,3 +800,52 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .dancing-wolf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .profile-hero-card, .profile-editor-form { padding: 14px; }
 }
+
+/* Samsung Health-inspired Body Composition Card */
+.body-comp-card { margin: 0 0 22px; padding: 20px; border-radius: 20px; background: linear-gradient(135deg, #ffffff 0%, #f9f6ee 62%, #eef4ee 100%); gap: 15px; }
+.body-comp-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.body-comp-head h2 { margin: 3px 0 4px; font-size: 20px; color: var(--ink); }
+.body-comp-head .group-hint { margin: 0; font-size: 13px; color: #5c5252; max-width: 58ch; }
+.body-comp-unit-toggle { display: inline-flex; gap: 6px; flex-shrink: 0; }
+.body-comp-metrics-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.body-comp-metric-box { display: flex; flex-direction: column; gap: 5px; padding: 12px 14px; border-radius: 15px; background: #fff; border: 1px solid #eadfce; min-width: 0; }
+.body-comp-metric-box .eyebrow { margin: 0; font-size: 9.5px; }
+.body-comp-metric-box strong { font-size: 22px; font-weight: 750; color: var(--ink); letter-spacing: -0.5px; line-height: 1.1; }
+.body-comp-metric-box small { font-size: 11px; color: var(--muted); }
+.body-comp-split-bar { display: flex; width: 100%; height: 8px; border-radius: 999px; overflow: hidden; background: #efe8da; gap: 2px; }
+.body-comp-bar-lean { display: block; height: 100%; background: var(--green); border-radius: 999px 0 0 999px; }
+.body-comp-bar-fat { display: block; height: 100%; background: var(--honey); border-radius: 0 999px 999px 0; }
+.body-comp-bmi-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; }
+.body-comp-bmi-gauge { position: relative; width: 100%; height: 8px; border-radius: 999px; background: linear-gradient(90deg, #5da7a5 0%, #536a50 28%, #536a50 56%, #d9ad61 74%, #a9473d 100%); margin: 2px 0; }
+.body-comp-bmi-pin { position: absolute; top: 50%; width: 13px; height: 13px; border-radius: 50%; background: #fff; border: 2.5px solid var(--ink); transform: translate(-50%, -50%); box-shadow: 0 2px 6px rgba(48, 38, 51, 0.25); transition: left .24s ease; }
+.body-comp-recommendation { display: flex; flex-direction: column; gap: 8px; padding: 13px 15px; border-radius: 15px; border: 1px solid #d9e3d4; background: #f4f8f1; }
+.body-comp-recommendation.tone-terracotta { border-color: #ecc9c4; background: #fcf3f1; }
+.body-comp-recommendation.tone-honey { border-color: #ecdcb8; background: #fcf8ee; }
+.body-comp-recommendation.tone-teal { border-color: #c8dfdf; background: #f1f8f8; }
+.body-comp-rec-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.body-comp-rec-head strong { font-size: 14px; color: var(--ink); }
+.body-comp-rep-chip { margin-left: auto; font-size: 11px; font-weight: 700; color: #4f5f4d; background: rgba(255, 255, 255, 0.8); padding: 3px 9px; border-radius: 999px; border: 1px solid #dfd7c7; }
+.body-comp-recommendation p { margin: 0; font-size: 12.5px; line-height: 1.45; color: #4f4849; }
+.body-comp-zones-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.body-comp-zones-label { font-size: 11.5px; font-weight: 700; color: var(--ink); }
+.body-comp-zone-pill { padding: 3px 9px; border-radius: 999px; background: #fff; border: 1px solid #d7d0c2; font-size: 11px; font-weight: 650; color: var(--ink); }
+.body-comp-form { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 15px; background: #fff; border: 1px solid #eadfce; }
+.body-comp-form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 10px; align-items: end; }
+.body-comp-form-grid label { min-width: 0; }
+.body-comp-form-grid input { width: 100%; min-width: 0; box-sizing: border-box; }
+.body-comp-height-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.body-comp-submit-col { display: flex; flex-direction: column; gap: 5px; align-items: flex-end; }
+.body-comp-live-bmi { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.body-comp-save-btn { height: 40px; padding: 0 16px; white-space: nowrap; }
+
+@media (max-width: 900px) {
+  .body-comp-metrics-grid { grid-template-columns: 1fr; }
+  .body-comp-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .body-comp-submit-col { grid-column: 1 / -1; align-items: stretch; }
+  .body-comp-save-btn { width: 100%; }
+  .body-comp-rep-chip { margin-left: 0; }
+}
+@media (max-width: 600px) {
+  .body-comp-card { padding: 14px; border-radius: 16px; }
+  .body-comp-form-grid { grid-template-columns: 1fr; }
+}
