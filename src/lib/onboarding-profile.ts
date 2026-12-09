@@ -27,10 +27,10 @@ export const TARGET_ZONES = [
   "Waist", "Underarms", "Glutes", "Thighs", "Calves", "Full-body mobility",
 ] as const;
 
-// Strava is kept as a sync platform alongside the eleven wearable/health-device selections.
+// Strava and Nothing X are included alongside all supported wearable/health-device integrations.
 export const HARDWARE_OPTIONS = [
   "Garmin Connect", "Apple Health", "Renpho", "Fitbit", "Oura Ring", "WHOOP",
-  "Google Fit", "Health Connect", "Samsung Health", "Polar", "Withings", "Strava",
+  "Google Fit", "Health Connect", "Samsung Health", "Nothing X", "Polar", "Withings", "Strava",
 ] as const;
 
 export const GROCERY_BUDGETS = ["Budget", "Moderate", "Premium"] as const;
@@ -112,10 +112,10 @@ const zoneAliases: Record<string, (typeof TARGET_ZONES)[number]> = {
 };
 
 const hardwareAliases: Record<string, (typeof HARDWARE_OPTIONS)[number]> = {
-  garmin: "Garmin Connect", "garmin connect": "Garmin Connect", aura: "Oura Ring", "oura ring": "Oura Ring",
+  garmin: "Garmin Connect", "garmin connect": "Garmin Connect", aura: "Oura Ring", oura: "Oura Ring", "oura ring": "Oura Ring",
   whoop: "WHOOP", "apple health": "Apple Health", renpho: "Renpho", fitbit: "Fitbit",
   "google fit": "Google Fit", "health connect": "Health Connect", "samsung health": "Samsung Health",
-  polar: "Polar", withings: "Withings", strava: "Strava",
+  "nothing x": "Nothing X", polar: "Polar", "polar flow": "Polar", withings: "Withings", strava: "Strava",
 };
 
 const budgetAliases: Record<string, GroceryBudget> = {

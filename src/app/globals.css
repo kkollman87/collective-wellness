@@ -725,3 +725,24 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .breathing-modal-panel { padding: 16px; border-radius: 18px; }
   .curated-meditation-list { grid-template-columns: 1fr; }
 }
+
+/* Wearable Webhooks & Real-Time Biometric Sync Panel */
+.wearable-sync-panel { display: flex; flex-direction: column; gap: 12px; width: 100%; }
+.wearable-sync-summary { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 14px; border-radius: 14px; background: #fbf9f4; border: 1px solid #eadfce; }
+.wearable-sync-summary .eyebrow { margin: 0 0 2px; }
+.wearable-sync-summary strong { display: block; font-size: 13.5px; color: var(--ink); }
+.wearable-provider-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.wearable-provider-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 13px; border-radius: 14px; border: 1px solid #eadfce; background: #fff; min-width: 0; }
+.wearable-provider-card.synced { border-color: #b7ceb4; background: #f6faf4; }
+.wearable-provider-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.wearable-provider-head h3 { margin: 0; font-size: 14px; color: var(--ink); line-height: 1.2; }
+.wearable-webhook-path { display: block; margin-top: 3px; font-size: 10px; color: var(--muted); overflow-wrap: anywhere; font-family: var(--font-geist-mono); }
+.wearable-metrics-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.wearable-metric-chip { padding: 2px 7px; border-radius: 999px; background: #f4efe4; border: 1px solid #e6dccb; font-size: 10px; font-weight: 600; color: #5c5252; }
+.wearable-provider-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: auto; padding-top: 4px; flex-wrap: wrap; }
+.wearable-provider-foot small { font-size: 10.5px; color: var(--muted); overflow-wrap: anywhere; }
+.wearable-sync-btn { padding: 5px 11px; font-size: 11px; }
+
+@media (max-width: 680px) {
+  .wearable-provider-grid { grid-template-columns: 1fr; }
+}

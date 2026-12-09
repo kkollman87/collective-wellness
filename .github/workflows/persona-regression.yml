@@ -1,5 +1,12 @@
 name: 40-Persona Automated Regression Matrix
 
+permissions:
+  contents: read
+
+concurrency:
+  group: persona-regression-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main]
@@ -23,6 +30,12 @@ jobs:
           cache-dependency-path: package-lock.json
       - name: Install Dependencies
         run: npm ci
+      - name: Run Static Security & Header Audit
+        run: npm run security:check
+      - name: Typecheck & Lint
+        run: |
+          npx tsc --noEmit
+          npm run lint
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
       - name: Run Unit & Persona Matrix (Vitest - 75 Tests)

@@ -68,6 +68,14 @@ import {
   SLEEP_LOGS_UPDATED_EVENT,
   type SleepLogRecord,
 } from "../../lib/sleep";
+import {
+  aggregateDailyBiometricSnapshots,
+  deduplicateWearableSnapshots,
+  loadLocalWearableSnapshots,
+  saveLocalWearableSnapshots,
+  WEARABLES_SYNC_UPDATED_EVENT,
+  type WearableBiometricSnapshot,
+} from "../../lib/wearables";
 import { BreathingExerciseModal } from "../habits/breathing-exercise";
 import TodaySleepCard from "../sleep/today-sleep-card";
 import FiveWeekTracker from "../workouts/five-week-tracker";
@@ -100,6 +108,7 @@ export default function TodayHub() {
   const [habitLogs, setHabitLogs] = useState<HabitCheckInRecord[]>([]);
   const [activityLogs, setActivityLogs] = useState<LoggedActivity[]>([]);
   const [sleepLogs, setSleepLogs] = useState<SleepLogRecord[]>([]);
+  const [wearableSnapshots, setWearableSnapshots] = useState<WearableBiometricSnapshot[]>([]);
   const [workoutAnalytics, setWorkoutAnalytics] = useState<UserWorkoutAnalytics>(() => createEmptyWorkoutAnalytics());
   const [localEvents, setLocalEvents] = useState<CommunityEvent[]>(() =>
     buildCuratedCommunityEvents(getLocalCalendarDate().dateKey),
@@ -163,6 +172,12 @@ export default function TodayHub() {
         setSleepLogs(deduplicateSleepLogs(detail));
       }
     };
+    const handleWearablesUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<WearableBiometricSnapshot[]>).detail;
+      if (Array.isArray(detail)) {
+        setWearableSnapshots(deduplicateWearableSnapshots(detail));
+      }
+    };
     window.addEventListener("collective-wellness:profile-updated", handleProfileUpdated);
     window.addEventListener("collective-wellness:calendar-updated", handleCalendarUpdated);
     window.addEventListener("collective-wellness:alarm-updated", handleAlarmUpdated);
@@ -170,6 +185,7 @@ export default function TodayHub() {
     window.addEventListener(WORKOUT_ANALYTICS_UPDATED_EVENT, handleWorkoutUpdated);
     window.addEventListener(ACTIVITY_LOGS_UPDATED_EVENT, handleActivityLogsUpdated);
     window.addEventListener(SLEEP_LOGS_UPDATED_EVENT, handleSleepLogsUpdated);
+    window.addEventListener(WEARABLES_SYNC_UPDATED_EVENT, handleWearablesUpdated);
     return () => {
       window.removeEventListener("collective-wellness:profile-updated", handleProfileUpdated);
       window.removeEventListener("collective-wellness:calendar-updated", handleCalendarUpdated);
@@ -178,6 +194,7 @@ export default function TodayHub() {
       window.removeEventListener(WORKOUT_ANALYTICS_UPDATED_EVENT, handleWorkoutUpdated);
       window.removeEventListener(ACTIVITY_LOGS_UPDATED_EVENT, handleActivityLogsUpdated);
       window.removeEventListener(SLEEP_LOGS_UPDATED_EVENT, handleSleepLogsUpdated);
+      window.removeEventListener(WEARABLES_SYNC_UPDATED_EVENT, handleWearablesUpdated);
     };
   }, []);
 
@@ -198,6 +215,7 @@ export default function TodayHub() {
       const localHabits = loadLocalHabitLogs(window.localStorage, userScope);
       const localActivities = loadLocalActivityLogs(window.localStorage, userScope);
       const localSleep = loadLocalSleepLogs(window.localStorage, userScope);
+      const localWearables = loadLocalWearableSnapshots(window.localStorage, userScope);
       const localWorkoutStats = safeLoadWorkoutAnalytics(window.localStorage, userScope);
       const localRsvps = loadLocalEventRsvps(window.localStorage, userScope);
       const syncedCalendar = loadSyncedCalendarAppointments(window.localStorage, userScope);
@@ -208,12 +226,13 @@ export default function TodayHub() {
       let resolvedHabitLogs = localHabits;
       let resolvedActivityLogs = localActivities;
       let resolvedSleepLogs = localSleep;
+      let resolvedWearables = localWearables;
       let resolvedEvents = buildCuratedCommunityEvents(currentLocal.dateKey);
       let resolvedRsvps = localRsvps;
       let resolvedCalendar = syncedCalendar;
 
       if (user) {
-        const [settingsResult, habitsResult, eventsResult, calendarResult, workoutsResult, sleepResult] = await Promise.allSettled([
+        const [settingsResult, habitsResult, eventsResult, calendarResult, workoutsResult, sleepResult, wearablesResult] = await Promise.allSettled([
           fetch("/api/settings", {
             credentials: "same-origin",
             cache: "no-store",
@@ -255,6 +274,13 @@ export default function TodayHub() {
             signal: controller.signal,
           }).then(async (res) => (res.ok ? (res.json() as Promise<{
             logs?: SleepLogRecord[];
+          }>) : null)),
+          fetch(`/api/wearables/sync?localDate=${encodeURIComponent(currentLocal.dateKey)}`, {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal,
+          }).then(async (res) => (res.ok ? (res.json() as Promise<{
+            snapshots?: WearableBiometricSnapshot[];
           }>) : null)),
         ]);
 
@@ -310,6 +336,14 @@ export default function TodayHub() {
             userScope,
           );
         }
+
+        if (wearablesResult.status === "fulfilled" && Array.isArray(wearablesResult.value?.snapshots)) {
+          resolvedWearables = saveLocalWearableSnapshots(
+            deduplicateWearableSnapshots([...wearablesResult.value.snapshots, ...localWearables]),
+            window.localStorage,
+            userScope,
+          );
+        }
       }
 
       if (!active || controller.signal.aborted) return;
@@ -319,6 +353,7 @@ export default function TodayHub() {
       setSavedAlarmOverride(savedAlarm);
       setActivityLogs(resolvedActivityLogs);
       setSleepLogs(resolvedSleepLogs);
+      setWearableSnapshots(resolvedWearables);
       setWorkoutAnalytics(localWorkoutStats);
       if (!userToggledHabitRef.current) {
         habitLogsRef.current = resolvedHabitLogs;
@@ -490,16 +525,33 @@ export default function TodayHub() {
     [dailyHabits, habitLogs, today.dateKey, workoutAnalytics, workoutDays],
   );
 
-  const wearableMetrics = useMemo(
-    () =>
-      computeDailyWearableActivityMetrics({
-        activities: activityLogs,
-        workoutAnalytics,
-        todayDateKey: today.dateKey,
-        connectedWearables: effectiveProfile.hardware,
-      }),
-    [activityLogs, effectiveProfile.hardware, today.dateKey, workoutAnalytics],
+  const syncedBiometrics = useMemo(
+    () => aggregateDailyBiometricSnapshots(wearableSnapshots, today.dateKey),
+    [today.dateKey, wearableSnapshots],
   );
+
+  const wearableMetrics = useMemo(() => {
+    const base = computeDailyWearableActivityMetrics({
+      activities: activityLogs,
+      workoutAnalytics,
+      todayDateKey: today.dateKey,
+      connectedWearables: effectiveProfile.hardware,
+    });
+    const steps = Math.max(base.steps, syncedBiometrics.steps);
+    const activeMinutes = Math.max(base.activeMinutes, syncedBiometrics.activeMinutes);
+    const activeCalories = Math.max(base.activeCalories, syncedBiometrics.activeCalories);
+    const primaryWearable = syncedBiometrics.primaryProviderName ?? base.primaryWearable;
+    return {
+      ...base,
+      steps,
+      stepsPercent: Math.min(100, Math.round((steps / base.stepsGoal) * 100)),
+      activeMinutes,
+      activeMinutesPercent: Math.min(100, Math.round((activeMinutes / base.activeMinutesGoal) * 100)),
+      activeCalories,
+      activeCaloriesPercent: Math.min(100, Math.round((activeCalories / base.activeCaloriesGoal) * 100)),
+      primaryWearable,
+    };
+  }, [activityLogs, effectiveProfile.hardware, syncedBiometrics, today.dateKey, workoutAnalytics]);
 
   const sleepSummary = useMemo(
     () => computeSleepSummary(sleepLogs, today.dateKey),
