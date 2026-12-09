@@ -94,7 +94,7 @@ test("top-nav profile icon links to /profile, supports dancing wolf selection in
 
   await page.reload();
   await expect(page.getByTestId("top-nav-profile-link")).toHaveAttribute("data-avatar-preset", "wolf-indigo");
-  await expect(page.getByTestId("profile-avatar-label")).toHaveText("Cosmic Indigo Wolf");
+  await expect(page.getByTestId("profile-avatar-label")).toHaveText("Cobalt Wolf");
 
   // 5. Switch to Upload & Crop Photo, upload PNG, zoom & pan inside circular mask, apply crop, and save.
   await page.getByTestId("profile-tab-upload").click();

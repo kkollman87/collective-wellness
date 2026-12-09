@@ -12,19 +12,20 @@ export type DancingWolfPreset = {
   readonly id: DancingWolfPresetId;
   readonly name: string;
   readonly color: string;
+  readonly collarColor: string;
   readonly bg: string;
   readonly ring: string;
 };
 
 export const DANCING_WOLF_PRESETS: readonly DancingWolfPreset[] = [
-  { id: "wolf-forest", name: "Forest Wolf", color: "#536a50", bg: "#eef4ea", ring: "#c7d8c2" },
-  { id: "wolf-terracotta", name: "Terracotta Wolf", color: "#a9473d", bg: "#fbedea", ring: "#e8c4be" },
-  { id: "wolf-teal", name: "River Teal Wolf", color: "#2f7a78", bg: "#e7f4f3", ring: "#b7dbd9" },
-  { id: "wolf-plum", name: "Twilight Plum Wolf", color: "#50364f", bg: "#f3ecf4", ring: "#d4c2d6" },
-  { id: "wolf-honey", name: "Sunbeam Gold Wolf", color: "#c28624", bg: "#fbf3e0", ring: "#e8d29e" },
-  { id: "wolf-indigo", name: "Cosmic Indigo Wolf", color: "#364b91", bg: "#eaeef9", ring: "#bcc8ea" },
-  { id: "wolf-crimson", name: "Scarlet Wolf", color: "#bd343c", bg: "#fcebed", ring: "#eabbc0" },
-  { id: "wolf-violet", name: "Amethyst Wolf", color: "#794596", bg: "#f4ecf9", ring: "#d5bee5" },
+  { id: "wolf-forest", name: "Emerald Wolf", color: "#2f9e52", collarColor: "#f2c12e", bg: "#eef7ee", ring: "#b6dbb9" },
+  { id: "wolf-terracotta", name: "Tangerine Wolf", color: "#ef6c26", collarColor: "#2e6bd1", bg: "#fef1e6", ring: "#f2c6a8" },
+  { id: "wolf-teal", name: "Turquoise Wolf", color: "#1d9ca3", collarColor: "#e64a8c", bg: "#e7f6f7", ring: "#addcdf" },
+  { id: "wolf-plum", name: "Magenta Wolf", color: "#d63b84", collarColor: "#25b3ba", bg: "#fbeaf2", ring: "#ebb7cf" },
+  { id: "wolf-honey", name: "Sunshine Wolf", color: "#f2be1a", collarColor: "#2f64c2", bg: "#fef8e0", ring: "#f0da8d" },
+  { id: "wolf-indigo", name: "Cobalt Wolf", color: "#2e64cc", collarColor: "#f28524", bg: "#eaf0fc", ring: "#b5c9f2" },
+  { id: "wolf-crimson", name: "Scarlet Wolf", color: "#dc3236", collarColor: "#f4c425", bg: "#fdeaea", ring: "#f0b6b8" },
+  { id: "wolf-violet", name: "Amethyst Wolf", color: "#8442c4", collarColor: "#33b060", bg: "#f4ecfc", ring: "#d4b9ec" },
 ] as const;
 
 export const DEFAULT_WOLF_PRESET_ID: DancingWolfPresetId = "wolf-forest";

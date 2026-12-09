@@ -12,11 +12,14 @@ type DancingWolfSvgProps = {
   className?: string;
 };
 
+const INK = "#1e1722";
+
 /**
- * Single-color dancing wolf silhouette inspired by the playful marching/dancing
- * posture of classic Grateful Dead dancing bears — rendered as a clean,
- * unmistakable single-color wolf silhouette (pointed ears, snout, fluffy tail,
- * joyous dancing stride).
+ * Individual Grateful Dead Dancing Bear-style wolf icon:
+ * Classic high-stepping marching bear strut (back arm swinging up, front paw
+ * forward, lively lifted marching kick, plump joyful belly, iconic contrasting
+ * jagged jester collar) reimagined as an individual wolf with tall pointed wolf
+ * ears, expressive grinning wolf snout, and a bushy curled wolf tail.
  */
 export function DancingWolfSvg({ presetId, size = 34, className }: DancingWolfSvgProps) {
   const preset = getDancingWolfPreset(presetId);
@@ -30,29 +33,111 @@ export function DancingWolfSvg({ presetId, size = 34, className }: DancingWolfSv
       role="img"
       aria-label={preset.name}
     >
-      <circle cx="32" cy="32" r="30" fill={preset.bg} stroke={preset.ring} strokeWidth="2" />
-      <g fill={preset.color}>
-        {/* Pointed wolf ears */}
-        <path d="M25.5 18.5L23.5 9.2L30.2 14.8Z" />
-        <path d="M33.2 14.8L38.8 8.8L38.2 18.2Z" />
-        {/* Wolf head with upturned joyful snout */}
-        <path d="M23.6 20.4C23.6 15.6 27.6 13.4 33.2 13.8C37.4 14.1 40.2 16.4 42.4 17.3L47.8 18.2C49.2 18.5 49.4 20.4 48.1 21.3L43.2 23.4C41.2 25.4 38.2 26.8 34.4 26.9C28.4 27 23.6 24.4 23.6 20.4Z" />
-        {/* Dancing torso leaning joyfully forward */}
-        <path d="M25.4 26.2C28.6 25.1 35.8 25.1 38.8 27.2C41.8 29.4 41.6 37.8 39.2 42.8C36.8 47.4 28.4 47.8 25.2 43.2C22.4 39.2 22.8 27.4 25.4 26.2Z" />
-        {/* Raised front paw (classic dancing salute) */}
-        <path d="M37.4 28.4C41.4 26.8 45.6 24.4 49.2 25.4C51.2 26 51.6 28.4 49.8 29.6C46.4 31.6 42.4 33 38.6 33.8Z" />
-        {/* Swinging back paw */}
-        <path d="M25.8 29.2C21.6 30.8 17.6 29.2 14.8 26.6C13.4 25.2 14.4 23 16.4 23.4C19.8 24.2 23 25.6 26.4 26.2Z" />
-        {/* Fluffy upturned wolf tail */}
-        <path d="M25.6 39.6C19.6 40.4 14.2 37.4 11.4 32.8C10.2 30.8 12.6 29.2 14.4 30.4C17.2 32.2 18.8 31.2 20.6 33.4C22.4 35.6 24 36.2 26.2 36.4Z" />
-        {/* Back planted dancing leg */}
-        <path d="M27.4 42.8C26.2 47.8 23.8 52 21.8 54.4C20.6 55.8 22.2 57.6 24.2 57.2L27.8 55.8C30 52.6 31.6 48.2 32.4 44.2Z" />
-        {/* High-stepping forward dancing leg */}
-        <path d="M35.2 43.2C38.6 46.8 42.2 48.8 46.4 48.8C48.4 48.8 49 51.6 47.2 52.8C42.6 54.8 37.2 52.4 33 47.2Z" />
-      </g>
-      {/* Subtle single-color negative-space eye & collar notch for wolf expression */}
-      <circle cx="38.2" cy="18.6" r="1.4" fill={preset.bg} />
-      <path d="M26.2 26.8C30 28.4 34.4 28.4 38.2 26.8" stroke={preset.bg} strokeWidth="1.5" strokeLinecap="round" />
+      <circle cx="32" cy="32" r="30.5" fill={preset.bg} stroke={preset.ring} strokeWidth="1.8" />
+
+      {/* Bushy curved wolf tail sweeping behind lower hip (cleanly separated from back arm) */}
+      <path
+        d="M24.2 42.4C17.4 44.2 11.4 41.2 9.4 35.6C8.9 34.2 10.4 33 11.6 33.9C13.6 35.3 14.8 34.8 15.4 33.4C16.1 32 17.9 33.2 18.1 35C18.4 37.8 21 39.2 25 39Z"
+        fill={preset.color}
+        stroke={INK}
+        strokeWidth="1.75"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+
+      {/* Back arm swung high & joyfully behind (classic Dead Bear marching swing) */}
+      <path
+        d="M26.6 28.4C22.2 28.4 17.6 26.2 14.8 22.8C13.5 21.2 15.2 18.8 17.2 19.8C20.2 21.4 23.8 23.4 27.6 24.4Z"
+        fill={preset.color}
+        stroke={INK}
+        strokeWidth="1.75"
+        strokeLinejoin="round"
+      />
+
+      {/* Far pointed wolf ear */}
+      <path
+        d="M34.6 13.6L39.2 5.8L40.8 15Z"
+        fill={preset.color}
+        stroke={INK}
+        strokeWidth="1.75"
+        strokeLinejoin="round"
+      />
+
+      {/* Back planted leg pushing off the stride */}
+      <path
+        d="M26.4 42.8C24.4 47.8 21.8 51.8 19.2 53.8C17.9 54.8 18.9 57 21 56.8L25.4 56.1C27.2 55.7 28.2 53.8 29 51.4L31.4 44.8Z"
+        fill={preset.color}
+        stroke={INK}
+        strokeWidth="1.75"
+        strokeLinejoin="round"
+      />
+
+      {/* High-stepping lifted front marching leg (iconic Dead Bear kick!) */}
+      <path
+        d="M34.8 41.4L42.8 42.6C44.8 42.9 46.2 44.2 47.2 46.2L49.4 50.4C50.6 51.4 49.4 54 47.2 54L42.4 53.4C40.8 53.2 39.8 52 39.2 50.4L37.8 47.4L31.2 46.4Z"
+        fill={preset.color}
+        stroke={INK}
+        strokeWidth="1.75"
+        strokeLinejoin="round"
+      />
+
+      {/* Plump joyful marching belly & chest */}
+      <path
+        d="M25.6 26.6C29.4 25 36 25 39 27.4C42.4 30.2 42.8 38.4 39.4 43.2C36.6 47 28.2 47.2 25.2 43.2C22.4 39.4 22.8 28 25.6 26.6Z"
+        fill={preset.color}
+        stroke={INK}
+        strokeWidth="1.75"
+        strokeLinejoin="round"
+      />
+
+      {/* Front marching arm reaching cheerfully forward */}
+      <path
+        d="M37.4 28.6C41.4 28 45.4 26 48.2 27.2C50 28 49.8 31 47.6 31.8C44.2 33.2 40.4 34.2 36.8 34"
+        fill={preset.color}
+        stroke={INK}
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+
+      {/* Iconic Grateful Dead contrasting jagged jester collar */}
+      <path
+        d="M24.2 25.6L26.8 31.2L30 27.4L33.2 31.8L36.4 27.4L39.6 30.8L40 25.2C35.4 26.8 29.2 26.8 24.2 25.6Z"
+        fill={preset.collarColor}
+        stroke={INK}
+        strokeWidth="1.65"
+        strokeLinejoin="round"
+      />
+
+      {/* Expressive joyful wolf head with pointed snout & cheek tufts */}
+      <path
+        d="M24.6 19.4C24.8 14.6 28.8 12 34.4 12.6C37.8 13 40.4 15 42.4 16.4L48.8 17.2C50.1 17.5 50.2 19.4 49 20.3L44.6 22.6C42.4 24.8 38.6 26.4 34.2 26.6C29.4 26.8 26.4 25.4 24.4 23.8L22.2 23.2L24 21.2L22.6 19.6Z"
+        fill={preset.color}
+        stroke={INK}
+        strokeWidth="1.75"
+        strokeLinejoin="round"
+      />
+
+      {/* Near pointed wolf ear (tall & lively) */}
+      <path
+        d="M26 16.2L24.4 6.6L32.4 13.2Z"
+        fill={preset.color}
+        stroke={INK}
+        strokeWidth="1.75"
+        strokeLinejoin="round"
+      />
+      <path d="M27.1 14.4L26.3 9.8L30.2 13.2Z" fill={preset.collarColor} opacity="0.82" />
+
+      {/* Wolf nose tip, happy eye & big cheerful Dead-style grin */}
+      <circle cx="49" cy="18.3" r="1.6" fill={INK} />
+      <circle cx="37.8" cy="17" r="1.55" fill={INK} />
+      <circle cx="38.3" cy="16.5" r="0.48" fill="#ffffff" />
+      <path
+        d="M40.6 21.6C42.8 22.4 45.2 21.8 46.8 20.4"
+        stroke={INK}
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
     </svg>
   );
 }
