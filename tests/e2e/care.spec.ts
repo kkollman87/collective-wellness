@@ -70,3 +70,59 @@ test("Care is an independent top-level section at /care with SAMHSA, AA, NA card
     "https://www.211.org/about-us/your-local-211?state=CA",
   );
 });
+
+test("/care page terminates cleanly at the bottom boundary of the footer with no blank scroll overflow, leaving sibling views unaffected", async ({
+  page,
+}) => {
+  await page.route("**/api/**", (route) => route.fulfill({ json: {} }));
+
+  // 1. Desktop (1440×900): document scrollHeight matches footer bottom boundary on /care and all sibling views.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const route of ["/care", "/", "/fitness", "/mindfulness", "/community"]) {
+    await page.goto(route);
+    const footer = page.locator("footer.site-footer");
+    await expect(footer).toBeVisible();
+
+    const metrics = await page.evaluate(() => {
+      const f = document.querySelector("footer.site-footer");
+      const footerBottom = f ? Math.round(f.getBoundingClientRect().bottom + window.scrollY) : 0;
+      return {
+        scrollHeight: document.documentElement.scrollHeight,
+        bodyScrollHeight: document.body.scrollHeight,
+        footerBottom,
+      };
+    });
+
+    expect(
+      Math.abs(metrics.scrollHeight - metrics.footerBottom),
+      `${route} desktop scrollHeight (${metrics.scrollHeight}) terminates cleanly at footer bottom (${metrics.footerBottom})`,
+    ).toBeLessThanOrEqual(2);
+    expect(
+      Math.abs(metrics.scrollHeight - metrics.bodyScrollHeight),
+      `${route} desktop html/body scrollHeight match`,
+    ).toBeLessThanOrEqual(2);
+  }
+
+  // 2. Mobile (375×812): /care has zero blank overflow beyond body/footer+bottom-nav padding (previously +6086px).
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/care");
+  await expect(page.locator("footer.site-footer")).toBeVisible();
+
+  const mobileMetrics = await page.evaluate(() => {
+    const f = document.querySelector("footer.site-footer");
+    const footerBottom = f ? Math.round(f.getBoundingClientRect().bottom + window.scrollY) : 0;
+    const bodyPadBottom = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
+    return {
+      scrollHeight: document.documentElement.scrollHeight,
+      bodyScrollHeight: document.body.scrollHeight,
+      expectedMaxBottom: Math.round(footerBottom + bodyPadBottom),
+      horizontalOverflow: document.documentElement.scrollWidth - window.innerWidth,
+    };
+  });
+
+  expect(
+    Math.abs(mobileMetrics.scrollHeight - mobileMetrics.expectedMaxBottom),
+    `/care mobile scrollHeight (${mobileMetrics.scrollHeight}) terminates cleanly at footer+bottom-nav (${mobileMetrics.expectedMaxBottom})`,
+  ).toBeLessThanOrEqual(2);
+  expect(mobileMetrics.horizontalOverflow).toBeLessThanOrEqual(0);
+});
