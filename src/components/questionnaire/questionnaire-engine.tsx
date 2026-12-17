@@ -18,12 +18,15 @@ import {
   loadOnboardingProfile,
   normalizeOnboardingProfile,
   saveOnboardingProfile,
+  slugifyCustomHabitKey,
   TARGET_ZONES,
   TIMEZONE_OPTIONS,
   WEEKDAY_KEYS,
   WORKOUT_DAY_OPTIONS,
   WORKOUT_ROUTINE_PRESETS,
   workoutIndicesFor,
+  type CustomHabitItem,
+  type CustomWearableItem,
   type DietStyle,
   type FitnessEquipment,
   type FitnessModality,
@@ -34,6 +37,11 @@ import {
   type WeekdayKey,
   type WorkoutRoutinePreset,
 } from "../../lib/onboarding-profile";
+import {
+  PARTNER_APP_NAMES,
+  resolveWearablePartnerApp,
+  type PartnerAppName,
+} from "../../lib/wearable-partners";
 
 import {
   DANCING_WOLF_PRESETS,
@@ -80,6 +88,11 @@ export default function QuestionnaireEngine({
   const [saveMessage, setSaveMessage] = useState<string>("");
   const [discoveredRegion, setDiscoveredRegion] = useState<string>("");
   const [discoveredStores, setDiscoveredStores] = useState<DiscoveredGroceryStore[]>([]);
+  const [customZoneInput, setCustomZoneInput] = useState<string>("");
+  const [customEquipInput, setCustomEquipInput] = useState<string>("");
+  const [customHabitInput, setCustomHabitInput] = useState<string>("");
+  const [customWearableInput, setCustomWearableInput] = useState<string>("");
+  const [customWearablePartner, setCustomWearablePartner] = useState<PartnerAppName>("Google Fit / Health Connect");
   const [selectedWolf, setSelectedWolf] = useState<DancingWolfPresetId>(DEFAULT_WOLF_PRESET_ID);
   const wolfPickedRef = useRef(false);
 
@@ -425,6 +438,98 @@ export default function QuestionnaireEngine({
     }
   }
 
+  function handleAddCustomZone() {
+    const clean = customZoneInput.trim().replace(/\s+/g, " ").slice(0, 48);
+    if (!clean) return;
+    updateProfile((current) => {
+      if (current.customTargetZones.some((item) => item.toLowerCase() === clean.toLowerCase())) {
+        return current;
+      }
+      return {
+        ...current,
+        customTargetZones: [...current.customTargetZones, clean].slice(0, 12),
+      };
+    });
+    setCustomZoneInput("");
+  }
+
+  function handleRemoveCustomZone(label: string) {
+    updateProfile((current) => ({
+      ...current,
+      customTargetZones: current.customTargetZones.filter((item) => item !== label),
+    }));
+  }
+
+  function handleAddCustomEquipment() {
+    const clean = customEquipInput.trim().replace(/\s+/g, " ").slice(0, 48);
+    if (!clean) return;
+    updateProfile((current) => {
+      if (current.customEquipment.some((item) => item.toLowerCase() === clean.toLowerCase())) {
+        return current;
+      }
+      return {
+        ...current,
+        customEquipment: [...current.customEquipment, clean].slice(0, 12),
+      };
+    });
+    setCustomEquipInput("");
+  }
+
+  function handleRemoveCustomEquipment(label: string) {
+    updateProfile((current) => ({
+      ...current,
+      customEquipment: current.customEquipment.filter((item) => item !== label),
+    }));
+  }
+
+  function handleAddCustomHabit() {
+    const clean = customHabitInput.trim().replace(/\s+/g, " ").slice(0, 52);
+    if (!clean) return;
+    const key = slugifyCustomHabitKey(clean);
+    updateProfile((current) => {
+      if (current.customHabits.some((item) => item.key === key || item.label.toLowerCase() === clean.toLowerCase())) {
+        return current;
+      }
+      const next: CustomHabitItem = { key, label: clean };
+      return {
+        ...current,
+        customHabits: [...current.customHabits, next].slice(0, 12),
+      };
+    });
+    setCustomHabitInput("");
+  }
+
+  function handleRemoveCustomHabit(key: string) {
+    updateProfile((current) => ({
+      ...current,
+      customHabits: current.customHabits.filter((item) => item.key !== key),
+    }));
+  }
+
+  function handleAddCustomWearable() {
+    const clean = customWearableInput.trim().replace(/\s+/g, " ").slice(0, 52);
+    if (!clean) return;
+    const partner = resolveWearablePartnerApp(clean, customWearablePartner);
+    updateProfile((current) => {
+      if (current.customWearables.some((item) => item.name.toLowerCase() === clean.toLowerCase())) {
+        return current;
+      }
+      const next: CustomWearableItem = { name: clean, partnerApp: partner.name };
+      return {
+        ...current,
+        customWearables: [...current.customWearables, next].slice(0, 12),
+      };
+    });
+    setCustomWearableInput("");
+  }
+
+  function handleRemoveCustomWearable(name: string) {
+    updateProfile((current) => ({
+      ...current,
+      customWearables: current.customWearables.filter((item) => item.name !== name),
+    }));
+  }
+
   const workoutIndices = workoutIndicesFor(profile.workoutDays);
   const timezoneChoices = useMemo(() => {
     const currentTz = profile.habitBaselines.timezone;
@@ -494,7 +599,7 @@ export default function QuestionnaireEngine({
         </div>
       </section>
 
-      <section className="onboarding-group">
+      <section className="onboarding-group" id="section-fitness">
         <p className="eyebrow">MOVEMENT &amp; FITNESS GOALS</p>
         <h2>How many days a week would you like to work out?</h2>
         <div className="frequency-options" role="group" aria-label="Weekly workout days">
@@ -601,14 +706,52 @@ export default function QuestionnaireEngine({
                 </label>
               );
             })}
+            {profile.customEquipment.map((item) => (
+              <span key={item} className="choice-chip custom-added-chip" data-testid="onboarding-custom-equipment-chip">
+                <span>{item}</span>
+                <button
+                  type="button"
+                  className="chip-remove-btn"
+                  aria-label={`Remove custom equipment ${item}`}
+                  onClick={() => handleRemoveCustomEquipment(item)}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+
+          <div className="custom-option-row">
+            <input
+              type="text"
+              placeholder="Add custom equipment (e.g. Pull-up Bar, Rowing Erg)"
+              aria-label="Add custom fitness equipment"
+              data-testid="add-custom-equipment-input"
+              value={customEquipInput}
+              onChange={(e) => setCustomEquipInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleAddCustomEquipment();
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="secondary-button"
+              data-testid="add-custom-equipment-btn"
+              onClick={handleAddCustomEquipment}
+            >
+              Add equipment +
+            </button>
           </div>
         </div>
       </section>
 
       <section className="onboarding-group">
-        <p className="eyebrow">TARGET AREAS · {profile.targetZones.length}/12 SELECTED</p>
+        <p className="eyebrow">TARGET AREAS · {profile.targetZones.length + profile.customTargetZones.length} SELECTED</p>
         <h2>Which muscle and body zones would you like to focus on?</h2>
-        <p className="group-hint">Select any of the 12 targeted body zones. Your weekly split adapts to prioritize them.</p>
+        <p className="group-hint">Select any of the 12 targeted body zones or add your own custom focus area.</p>
         <div className="choice-grid" role="group" aria-label="Target muscle zones">
           {zones.map((zone) => (
             <label key={zone} className="choice-chip">
@@ -620,10 +763,47 @@ export default function QuestionnaireEngine({
               {zone}
             </label>
           ))}
+          {profile.customTargetZones.map((zone) => (
+            <span key={zone} className="choice-chip custom-added-chip" data-testid="onboarding-custom-zone-chip">
+              <span>{zone}</span>
+              <button
+                type="button"
+                className="chip-remove-btn"
+                aria-label={`Remove custom focus area ${zone}`}
+                onClick={() => handleRemoveCustomZone(zone)}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+        <div className="custom-option-row">
+          <input
+            type="text"
+            placeholder="Add custom muscle or focus area (e.g. Hip Flexors, Grip)"
+            aria-label="Add custom target muscle group"
+            data-testid="add-custom-zone-input"
+            value={customZoneInput}
+            onChange={(e) => setCustomZoneInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                handleAddCustomZone();
+              }
+            }}
+          />
+          <button
+            type="button"
+            className="secondary-button"
+            data-testid="add-custom-zone-btn"
+            onClick={handleAddCustomZone}
+          >
+            Add focus +
+          </button>
         </div>
       </section>
 
-      <section className="onboarding-group">
+      <section className="onboarding-group" id="section-nutrition">
         <p className="eyebrow">DIET MODIFICATIONS &amp; GROCERY DISCOVERY</p>
         <h2>Customize your diet style, active weekly days, and nearby grocery stores.</h2>
         <div className="onboarding-field-row">
@@ -780,7 +960,7 @@ export default function QuestionnaireEngine({
         </div>
       </section>
 
-      <section className="onboarding-group">
+      <section className="onboarding-group" id="section-habits">
         <p className="eyebrow">HABIT BASELINES</p>
         <h2>Set your daily anchors and mindfulness reminder.</h2>
         <div className="onboarding-field-row">
@@ -843,24 +1023,131 @@ export default function QuestionnaireEngine({
             />
             Career focus module
           </label>
+          {profile.customHabits.map((custom) => (
+            <span key={custom.key} className="choice-chip custom-added-chip" data-testid="onboarding-custom-habit-chip">
+              <span>{custom.label}</span>
+              <button
+                type="button"
+                className="chip-remove-btn"
+                aria-label={`Remove custom habit ${custom.label}`}
+                onClick={() => handleRemoveCustomHabit(custom.key)}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+        <div className="custom-option-row">
+          <input
+            type="text"
+            placeholder="Add custom daily habit (e.g. Cold plunge, Read 20 pages)"
+            aria-label="Add custom daily habit"
+            data-testid="add-custom-habit-input"
+            value={customHabitInput}
+            onChange={(e) => setCustomHabitInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                handleAddCustomHabit();
+              }
+            }}
+          />
+          <button
+            type="button"
+            className="secondary-button"
+            data-testid="add-custom-habit-btn"
+            onClick={handleAddCustomHabit}
+          >
+            Add habit +
+          </button>
         </div>
       </section>
 
-      <section className="onboarding-group">
-        <p className="eyebrow">HARDWARE SYNC · {profile.hardware.length} CONNECTED</p>
-        <h2>Connect your wearable hardware and health platforms.</h2>
-        <p className="group-hint">Connect any of the 11 wearable platforms plus Strava to keep activity and recovery in sync.</p>
+      <section className="onboarding-group" id="section-wearables">
+        <p className="eyebrow">
+          HARDWARE SYNC · {profile.hardware.length + profile.customWearables.length} SELECTED
+        </p>
+        <h2>Connect your wearable hardware and required partner apps.</h2>
+        <p className="group-hint">
+          Every preset and custom wearable maps directly to its required partner app for connection management on your User Profile.
+        </p>
         <div className="choice-grid" role="group" aria-label="Hardware sync devices">
-          {devices.map((device) => (
-            <label key={device} className="choice-chip">
-              <input
-                type="checkbox"
-                checked={profile.hardware.includes(device)}
-                onChange={() => toggleArrayField("hardware", device)}
-              />
-              {device}
-            </label>
+          {devices.map((device) => {
+            const partner = resolveWearablePartnerApp(device);
+            return (
+              <label key={device} className="choice-chip wearable-partner-choice">
+                <input
+                  type="checkbox"
+                  aria-label={device}
+                  checked={profile.hardware.includes(device)}
+                  onChange={() => toggleArrayField("hardware", device)}
+                />
+                <span className="wearable-choice-text">
+                  <span>{device}</span>
+                  <small>via {partner.name}</small>
+                </span>
+              </label>
+            );
+          })}
+          {profile.customWearables.map((item) => (
+            <span key={item.name} className="choice-chip custom-added-chip" data-testid="onboarding-custom-wearable-chip">
+              <span className="wearable-choice-text">
+                <span>{item.name}</span>
+                <small>via {item.partnerApp}</small>
+              </span>
+              <button
+                type="button"
+                className="chip-remove-btn"
+                aria-label={`Remove custom wearable ${item.name}`}
+                onClick={() => handleRemoveCustomWearable(item.name)}
+              >
+                ×
+              </button>
+            </span>
           ))}
+        </div>
+
+        <div className="custom-option-row custom-wearable-row">
+          <input
+            type="text"
+            placeholder="Add custom wearable (e.g. Coros Pace 3, Galaxy Watch 7)"
+            aria-label="Add custom wearable device"
+            data-testid="add-custom-wearable-input"
+            value={customWearableInput}
+            onChange={(e) => {
+              const nextVal = e.target.value;
+              setCustomWearableInput(nextVal);
+              if (nextVal.trim().length >= 3) {
+                setCustomWearablePartner(resolveWearablePartnerApp(nextVal).name);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                handleAddCustomWearable();
+              }
+            }}
+          />
+          <select
+            aria-label="Required partner app for custom wearable"
+            data-testid="add-custom-wearable-partner"
+            value={customWearablePartner}
+            onChange={(e) => setCustomWearablePartner(e.target.value as PartnerAppName)}
+          >
+            {PARTNER_APP_NAMES.map((app) => (
+              <option key={app} value={app}>
+                Partner: {app}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="secondary-button"
+            data-testid="add-custom-wearable-btn"
+            onClick={handleAddCustomWearable}
+          >
+            Add wearable +
+          </button>
         </div>
       </section>
 

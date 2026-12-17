@@ -1,3 +1,5 @@
+import { resolveWearablePartnerApp, type PartnerAppName } from "./wearable-partners";
+
 export const ONBOARDING_PROFILE_KEY = "collective-wellness:onboarding-profile";
 export const FASTING_WINDOWS = ["Standard", "12:12", "14:10", "16:8", "18:6", "20:4", "OMAD", "Custom"] as const;
 export const WORKOUT_DAY_OPTIONS = [2, 3, 4, 5] as const;
@@ -112,17 +114,31 @@ export type HabitBaselines = {
   dailyHabits: HabitBaselineKey[];
 };
 
+export type CustomHabitItem = {
+  key: string;
+  label: string;
+};
+
+export type CustomWearableItem = {
+  name: string;
+  partnerApp: PartnerAppName;
+};
+
 export type OnboardingProfile = {
   workoutDays: number;
   targetZones: string[];
+  customTargetZones: string[];
   fitnessGoals: FitnessGoalConfig;
+  customEquipment: string[];
   hardware: string[];
+  customWearables: CustomWearableItem[];
   fastingWindow: string;
   dietPlan: DietPlanConfig;
   location: string;
   groceryBudget: GroceryBudget;
   groceryStores: string[];
   habitBaselines: HabitBaselines;
+  customHabits: CustomHabitItem[];
 };
 
 export type OnboardingProfileInput = Partial<Omit<OnboardingProfile, "habitBaselines" | "dietPlan" | "fitnessGoals">> & {
@@ -385,6 +401,84 @@ export function normalizeFitnessGoals(value: Partial<FitnessGoalConfig> | null |
   };
 }
 
+export function normalizeCustomStringList(value: unknown, maxItems = 12, maxLength = 48): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") continue;
+    const clean = item.trim().replace(/\s+/g, " ").slice(0, maxLength);
+    if (!clean) continue;
+    const lower = clean.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    out.push(clean);
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
+export function slugifyCustomHabitKey(label: string): string {
+  const slug = label
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 36);
+  return `custom-${slug || "habit"}`;
+}
+
+export function normalizeCustomHabits(value: unknown): CustomHabitItem[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: CustomHabitItem[] = [];
+  for (const raw of value) {
+    let label = "";
+    let key = "";
+    if (typeof raw === "string") {
+      label = raw.trim().replace(/\s+/g, " ").slice(0, 52);
+      key = slugifyCustomHabitKey(label);
+    } else if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      const obj = raw as Record<string, unknown>;
+      label = typeof obj.label === "string" ? obj.label.trim().replace(/\s+/g, " ").slice(0, 52) : "";
+      key = typeof obj.key === "string" && obj.key.trim()
+        ? obj.key.trim().toLowerCase().slice(0, 48)
+        : slugifyCustomHabitKey(label);
+    }
+    if (!label || !key) continue;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ key, label });
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
+export function normalizeCustomWearables(value: unknown): CustomWearableItem[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: CustomWearableItem[] = [];
+  for (const raw of value) {
+    let name = "";
+    let explicitPartner: string | null = null;
+    if (typeof raw === "string") {
+      name = raw.trim().replace(/\s+/g, " ").slice(0, 52);
+    } else if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      const obj = raw as Record<string, unknown>;
+      name = typeof obj.name === "string" ? obj.name.trim().replace(/\s+/g, " ").slice(0, 52) : "";
+      explicitPartner = typeof obj.partnerApp === "string" ? obj.partnerApp : null;
+    }
+    if (!name) continue;
+    const lower = name.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    const partner = resolveWearablePartnerApp(name, explicitPartner);
+    out.push({ name, partnerApp: partner.name });
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
 export function normalizeOnboardingProfile(value: OnboardingProfileInput | null | undefined): OnboardingProfile {
   const workoutDays = WORKOUT_DAY_OPTIONS.includes(Number(value?.workoutDays) as (typeof WORKOUT_DAY_OPTIONS)[number])
     ? Number(value?.workoutDays)
@@ -392,10 +486,13 @@ export function normalizeOnboardingProfile(value: OnboardingProfileInput | null 
   const targetZones = [...new Set((Array.isArray(value?.targetZones) ? value.targetZones : [])
     .map((zone) => normalizeTargetZone(String(zone)))
     .filter((zone): zone is string => Boolean(zone)))];
+  const customTargetZones = normalizeCustomStringList(value?.customTargetZones, 12, 48);
   const fitnessGoals = normalizeFitnessGoals(value?.fitnessGoals);
+  const customEquipment = normalizeCustomStringList(value?.customEquipment, 12, 48);
   const hardware = [...new Set((Array.isArray(value?.hardware) ? value.hardware : [])
     .map((device) => normalizeHardware(String(device)))
     .filter((device): device is string => Boolean(device)))];
+  const customWearables = normalizeCustomWearables(value?.customWearables);
   const fastingWindow = FASTING_WINDOWS.includes(value?.fastingWindow as (typeof FASTING_WINDOWS)[number])
     ? value!.fastingWindow!
     : "Standard";
@@ -408,7 +505,23 @@ export function normalizeOnboardingProfile(value: OnboardingProfileInput | null 
     careerModule: value?.careerModule,
     timezone: value?.timezone,
   });
-  return { workoutDays, targetZones, fitnessGoals, hardware, fastingWindow, dietPlan, location, groceryBudget, groceryStores, habitBaselines };
+  const customHabits = normalizeCustomHabits(value?.customHabits);
+  return {
+    workoutDays,
+    targetZones,
+    customTargetZones,
+    fitnessGoals,
+    customEquipment,
+    hardware,
+    customWearables,
+    fastingWindow,
+    dietPlan,
+    location,
+    groceryBudget,
+    groceryStores,
+    habitBaselines,
+    customHabits,
+  };
 }
 
 export function validateOnboardingProfileInput(
@@ -489,6 +602,26 @@ export function validateOnboardingProfileInput(
   if (raw.hardware !== undefined) {
     if (!Array.isArray(raw.hardware) || raw.hardware.length > 24 || raw.hardware.some((item) => typeof item !== "string")) {
       return { ok: false, error: "Invalid hardware selections." };
+    }
+  }
+  if (raw.customTargetZones !== undefined) {
+    if (!Array.isArray(raw.customTargetZones) || raw.customTargetZones.length > 16 || raw.customTargetZones.some((item) => typeof item !== "string")) {
+      return { ok: false, error: "Invalid custom target zones." };
+    }
+  }
+  if (raw.customEquipment !== undefined) {
+    if (!Array.isArray(raw.customEquipment) || raw.customEquipment.length > 16 || raw.customEquipment.some((item) => typeof item !== "string")) {
+      return { ok: false, error: "Invalid custom equipment." };
+    }
+  }
+  if (raw.customHabits !== undefined) {
+    if (!Array.isArray(raw.customHabits) || raw.customHabits.length > 16) {
+      return { ok: false, error: "Invalid custom habits." };
+    }
+  }
+  if (raw.customWearables !== undefined) {
+    if (!Array.isArray(raw.customWearables) || raw.customWearables.length > 16) {
+      return { ok: false, error: "Invalid custom wearables." };
     }
   }
   if (raw.groceryBudget !== undefined) {

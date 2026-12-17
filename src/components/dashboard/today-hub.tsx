@@ -384,6 +384,7 @@ export default function TodayHub() {
     effectiveProfile.habitBaselines.dailyHabits.length > 0
       ? (effectiveProfile.habitBaselines.dailyHabits as OnboardingHabitKey[])
       : DEFAULT_DAILY_HABITS;
+  const customHabits = effectiveProfile.customHabits;
   const meditationAlarm = latestProfile
     ? latestProfile.habitBaselines.meditationAlarm || DEFAULT_MEDITATION_ALARM
     : savedAlarmOverride || effectiveProfile.habitBaselines.meditationAlarm || DEFAULT_MEDITATION_ALARM;
@@ -834,6 +835,14 @@ export default function TodayHub() {
                 <span className="today-habit-streak" data-testid={`today-habit-streak-${habit.habitKey}`}>
                   {habit.currentStreak}d
                 </span>
+              </li>
+            ))}
+            {customHabits.slice(0, 2).map((custom) => (
+              <li key={custom.key} className="today-habit-row" data-testid={`today-custom-habit-${custom.key}`}>
+                <Link href="/habits" className="today-habit-name">
+                  {custom.label}
+                </Link>
+                <span className="today-habit-streak">Custom</span>
               </li>
             ))}
           </ul>

@@ -17,6 +17,7 @@ import {
 } from "../../lib/profile-avatar";
 import AvatarCropper from "./avatar-cropper";
 import { DancingWolfSvg, ProfileAvatarCircle } from "./dancing-wolf-avatar";
+import ProfilePlanSections from "./profile-plan-sections";
 
 type AvatarEditorTab = "wolves" | "upload";
 
@@ -291,6 +292,8 @@ export default function UserProfileHub() {
             </p>
           )}
         </form>
+
+        <ProfilePlanSections />
 
         <div className="subpage-footer-link">
           <Link className="text-link" href="/">← Back to Today Hub</Link>

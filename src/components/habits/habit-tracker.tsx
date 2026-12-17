@@ -18,7 +18,16 @@ import {
   type HabitCheckInRecord,
 } from "../../lib/habits";
 import { dailyMeditations, meditationEmbedUrl, meditationWatchUrl } from "../../lib/mindfulness";
-import { TIMEZONE_OPTIONS, isValidTimezone } from "../../lib/onboarding-profile";
+import {
+  TIMEZONE_OPTIONS,
+  isValidTimezone,
+  loadOnboardingProfile,
+  normalizeOnboardingProfile,
+  saveOnboardingProfile,
+  slugifyCustomHabitKey,
+  type CustomHabitItem,
+  type OnboardingProfile,
+} from "../../lib/onboarding-profile";
 import RealtimeAnalyticsPanel from "../analytics/realtime-analytics-panel";
 import { BreathingExerciseModal } from "./breathing-exercise";
 
@@ -47,6 +56,9 @@ export default function HabitTracker() {
   const [statusMessage, setStatusMessage] = useState<string>("");
   const [statusWarning, setStatusWarning] = useState<boolean>(false);
   const [breathingOpen, setBreathingOpen] = useState<boolean>(false);
+  const [customHabits, setCustomHabits] = useState<CustomHabitItem[]>([]);
+  const [customChecks, setCustomChecks] = useState<Record<string, boolean>>({});
+  const [newCustomHabit, setNewCustomHabit] = useState<string>("");
 
   const mountedRef = useRef(true);
   const userToggledRef = useRef(false);
@@ -59,6 +71,87 @@ export default function HabitTracker() {
       mountedRef.current = false;
     };
   }, []);
+
+  // Hydrate & listen for custom habits synced two-way with the questionnaire.
+  useEffect(() => {
+    const onProfileUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<OnboardingProfile>).detail;
+      if (detail && Array.isArray(detail.customHabits)) {
+        setCustomHabits(detail.customHabits);
+      }
+    };
+    window.addEventListener("collective-wellness:profile-updated", onProfileUpdated);
+    return () => window.removeEventListener("collective-wellness:profile-updated", onProfileUpdated);
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      const prof = loadOnboardingProfile(window.localStorage, userScope);
+      setCustomHabits(prof.customHabits);
+      try {
+        const raw = window.localStorage.getItem(`collective-wellness:custom-habit-checks:${userScope ?? "guest"}`);
+        if (raw) setCustomChecks(JSON.parse(raw) as Record<string, boolean>);
+      } catch {
+        /* ignore malformed check map */
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [ready, userScope]);
+
+  function toggleCustomHabitToday(habitKey: string, checked: boolean) {
+    const mapKey = `${habitKey}:${todayKey}`;
+    setCustomChecks((prev) => {
+      const next = { ...prev, [mapKey]: checked };
+      try {
+        window.localStorage.setItem(
+          `collective-wellness:custom-habit-checks:${userScope ?? "guest"}`,
+          JSON.stringify(next),
+        );
+      } catch {
+        /* ignore storage quota errors */
+      }
+      return next;
+    });
+  }
+
+  function handleAddCustomHabitInApp() {
+    const clean = newCustomHabit.trim().replace(/\s+/g, " ").slice(0, 52);
+    if (!clean) return;
+    const key = slugifyCustomHabitKey(clean);
+    if (customHabits.some((item) => item.key === key || item.label.toLowerCase() === clean.toLowerCase())) {
+      setNewCustomHabit("");
+      return;
+    }
+    const nextList: CustomHabitItem[] = [...customHabits, { key, label: clean }].slice(0, 12);
+    setCustomHabits(nextList);
+    setNewCustomHabit("");
+
+    const currentProfile = loadOnboardingProfile(window.localStorage, userScope);
+    const updated = saveOnboardingProfile(
+      { ...currentProfile, customHabits: nextList },
+      window.localStorage,
+      userScope,
+    );
+    window.dispatchEvent(
+      new CustomEvent<OnboardingProfile>("collective-wellness:profile-updated", { detail: normalizeOnboardingProfile(updated) }),
+    );
+    setStatusWarning(false);
+    setStatusMessage(`Added custom habit "${clean}" and synced with your questionnaire.`);
+
+    if (userScope) {
+      void fetch("/api/settings", {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ onboardingProfile: updated }),
+      }).catch(() => undefined);
+    }
+  }
 
   // Keep todayKey aligned with the user's selected IANA timezone across midnight rollovers.
   useEffect(() => {
@@ -357,6 +450,63 @@ export default function HabitTracker() {
                 </article>
               );
             })}
+          </div>
+
+          <div className="custom-habits-strip" data-testid="habits-custom-section">
+            <div className="custom-habits-strip-head">
+              <span className="eyebrow">CUSTOM HABITS · TWO-WAY SYNC</span>
+              <div className="custom-option-row compact">
+                <input
+                  type="text"
+                  placeholder="Add custom habit (syncs with questionnaire)..."
+                  aria-label="Add custom habit in Habits tracker"
+                  data-testid="habits-add-custom-input"
+                  value={newCustomHabit}
+                  onChange={(e) => setNewCustomHabit(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddCustomHabitInApp();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="secondary-button"
+                  data-testid="habits-add-custom-btn"
+                  onClick={handleAddCustomHabitInApp}
+                >
+                  Add habit +
+                </button>
+              </div>
+            </div>
+            {customHabits.length > 0 && (
+              <ul className="custom-habits-list" data-testid="habits-custom-list">
+                {customHabits.map((custom) => {
+                  const checked = Boolean(customChecks[`${custom.key}:${todayKey}`]);
+                  return (
+                    <li
+                      key={custom.key}
+                      className={checked ? "custom-habit-row done" : "custom-habit-row"}
+                      data-testid={`custom-habit-item-${custom.key}`}
+                    >
+                      <label className="today-habit-check">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          aria-label={`Check in ${custom.label}`}
+                          onChange={(e) => toggleCustomHabitToday(custom.key, e.target.checked)}
+                        />
+                        <span>{custom.label}</span>
+                      </label>
+                      <span className="sh-status-badge tone-sage">
+                        {checked ? "Done today ✓" : "Custom"}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
         </section>
 

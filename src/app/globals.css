@@ -872,3 +872,68 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .fitness-routine-sync-card { padding: 14px; border-radius: 16px; }
   .fitness-sync-selects { grid-template-columns: 1fr; }
 }
+
+/* Profile Separated Questionnaire Sections & Partner App Wearable Connections */
+.profile-plan-sections { margin-top: 22px; display: flex; flex-direction: column; gap: 14px; }
+.profile-sections-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.profile-sections-head h2 { margin: 3px 0 4px; font-size: 20px; color: var(--ink); }
+.profile-sections-head .group-hint { margin: 0; font-size: 13px; color: #5c5252; max-width: 62ch; }
+.profile-sections-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.profile-plan-card { padding: 16px 18px; border-radius: 18px; background: #fff; border: 1px solid #e6dccb; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.profile-plan-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.profile-plan-card-head h3 { margin: 2px 0 0; font-size: 16px; color: var(--ink); }
+.profile-section-edit-link { font-size: 12.5px; font-weight: 700; color: var(--green); text-decoration: none; white-space: nowrap; padding: 4px 10px; border-radius: 999px; background: #eef4ec; border: 1px solid #d5e2d2; transition: background .15s ease, border-color .15s ease; }
+.profile-section-edit-link:hover { background: #e3eee0; border-color: var(--green); }
+.profile-summary-list { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.profile-summary-list > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.profile-summary-list dt { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.profile-summary-list dd { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.profile-chip-block { display: flex; flex-direction: column; gap: 6px; }
+.profile-chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.profile-wearables-card { grid-column: 1 / -1; background: linear-gradient(135deg, #ffffff 0%, #f9f6ee 62%, #eef4ee 100%); }
+.profile-wearables-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.profile-wearable-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border-radius: 14px; background: #fff; border: 1px solid #e7decb; }
+.profile-wearable-row.connected { border-color: #bfd4bd; background: #f5faf4; }
+.profile-wearable-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.profile-wearable-name-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.profile-wearable-name-line strong { font-size: 14px; color: var(--ink); }
+.profile-wearable-partner { font-size: 12.5px; color: #544c4d; }
+.profile-wearable-sync-time { font-size: 11px; color: var(--muted); }
+.profile-wearable-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.profile-connect-btn { font-size: 12.5px; padding: 7px 13px; min-height: 36px; white-space: nowrap; }
+.profile-partner-portal-link { font-size: 12px; font-weight: 600; color: var(--green); text-decoration: none; white-space: nowrap; }
+.profile-partner-portal-link:hover { text-decoration: underline; }
+
+/* Custom Options in Questionnaire, Fitness & Habits (Two-Way Sync) */
+.custom-option-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.custom-option-row input[type="text"], .custom-option-row select { flex: 1 1 180px; min-width: 0; padding: 8px 11px; border-radius: 10px; border: 1px solid #d9d0c1; background: #fff; font: inherit; font-size: 13px; color: var(--ink); box-sizing: border-box; }
+.custom-option-row.compact { margin-top: 4px; }
+.custom-option-row.compact input[type="text"] { padding: 6px 10px; font-size: 12.5px; }
+.custom-wearable-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.custom-added-chip, .custom-sync-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid #bfd4bd; background: #edf5ec; color: #263f2a; font-size: 12px; font-weight: 650; max-width: 100%; }
+.chip-remove-btn { border: none; background: transparent; color: #5c5252; font: inherit; font-size: 14px; font-weight: 700; line-height: 1; padding: 0 2px; cursor: pointer; }
+.chip-remove-btn:hover { color: var(--terracotta); }
+.wearable-partner-choice { align-items: flex-start; }
+.wearable-choice-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.wearable-choice-text small { font-size: 11px; color: var(--muted); font-weight: 500; }
+
+/* Custom Habits Strip in Habits Tracker & Today Hub */
+.custom-habits-strip { margin-top: 14px; padding-top: 12px; border-top: 1px dashed #dfd6c7; display: flex; flex-direction: column; gap: 10px; }
+.custom-habits-strip-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.custom-habits-strip-head .eyebrow { margin: 0; }
+.custom-habits-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.custom-habit-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; background: #fbf8f1; border: 1px solid #e8dfd0; }
+.custom-habit-row.done { background: #f2f7f1; border-color: #c5d9c3; }
+.custom-habit-badge { margin-left: auto; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--green); background: #eaf3e8; padding: 2px 7px; border-radius: 999px; }
+
+@media (max-width: 760px) {
+  .profile-sections-grid { grid-template-columns: 1fr; }
+  .profile-summary-list { grid-template-columns: 1fr; }
+  .profile-plan-card { padding: 14px; }
+  .profile-wearable-row { align-items: flex-start; }
+  .profile-wearable-actions { width: 100%; justify-content: flex-start; }
+}
+@media (max-width: 480px) {
+  .custom-option-row { flex-direction: column; align-items: stretch; }
+  .custom-option-row input[type="text"], .custom-option-row select, .custom-option-row button { width: 100%; flex: none; }
+}

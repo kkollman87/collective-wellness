@@ -1,6 +1,11 @@
 import { createSchemaHealer } from "./api-error";
 import { sql } from "./db";
 import {
+  resolveWearablePartnerApp,
+  type WearableConnectionRecord,
+  type WearableConnectionStatus,
+} from "./wearable-partners";
+import {
   deduplicateWearableSnapshots,
   getWearableProvider,
   type WearableBiometricSnapshot,
@@ -136,4 +141,90 @@ export async function upsertWearableSnapshot(input: {
   );
 
   return { snapshot, deduplicated };
+}
+
+type WearableConnectionRow = {
+  device_name: string;
+  partner_app: string;
+  status: string;
+  updated_at: string | null;
+};
+
+export const withWearableConnectionsSchemaHeal = createSchemaHealer(async () => {
+  await sql`CREATE TABLE IF NOT EXISTS wearable_connections (
+    user_id TEXT NOT NULL,
+    device_name TEXT NOT NULL,
+    partner_app TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'not_connected',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (user_id, device_name)
+  )`;
+  await sql`ALTER TABLE wearable_connections ADD COLUMN IF NOT EXISTS partner_app TEXT NOT NULL DEFAULT 'Google Fit / Health Connect'`;
+  await sql`ALTER TABLE wearable_connections ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'not_connected'`;
+  await sql`ALTER TABLE wearable_connections ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`;
+});
+
+export async function loadUserWearableConnections(userId: string): Promise<WearableConnectionRecord[]> {
+  const rows = await withWearableConnectionsSchemaHeal(
+    () => sql`SELECT device_name,
+        partner_app,
+        status,
+        updated_at::text AS updated_at
+      FROM wearable_connections
+      WHERE user_id = ${userId}
+      ORDER BY device_name ASC`,
+  ) as WearableConnectionRow[];
+
+  return rows.map((row) => {
+    const partner = resolveWearablePartnerApp(row.device_name, row.partner_app);
+    return {
+      deviceName: row.device_name,
+      partnerApp: partner.name,
+      partnerUrl: partner.connectUrl,
+      status: row.status === "connected" ? "connected" : "not_connected",
+      updatedAt: row.updated_at ?? null,
+    };
+  });
+}
+
+export async function upsertWearableConnection(input: {
+  userId: string;
+  deviceName: string;
+  partnerApp?: string | null;
+  status: WearableConnectionStatus;
+}): Promise<WearableConnectionRecord> {
+  const cleanName = input.deviceName.trim().slice(0, 60);
+  const partner = resolveWearablePartnerApp(cleanName, input.partnerApp);
+  const status: WearableConnectionStatus = input.status === "connected" ? "connected" : "not_connected";
+
+  const rows = await withWearableConnectionsSchemaHeal(
+    () => sql`INSERT INTO wearable_connections (
+        user_id,
+        device_name,
+        partner_app,
+        status,
+        updated_at
+      )
+      VALUES (
+        ${input.userId},
+        ${cleanName},
+        ${partner.name},
+        ${status},
+        NOW()
+      )
+      ON CONFLICT (user_id, device_name) DO UPDATE SET
+        partner_app = EXCLUDED.partner_app,
+        status = EXCLUDED.status,
+        updated_at = NOW()
+      RETURNING device_name, partner_app, status, updated_at::text AS updated_at`,
+  ) as WearableConnectionRow[];
+
+  const saved = rows[0];
+  return {
+    deviceName: saved?.device_name ?? cleanName,
+    partnerApp: partner.name,
+    partnerUrl: partner.connectUrl,
+    status: saved?.status === "connected" ? "connected" : status,
+    updatedAt: saved?.updated_at ?? new Date().toISOString(),
+  };
 }

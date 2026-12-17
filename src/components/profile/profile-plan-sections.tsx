@@ -1,0 +1,458 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useAuth } from "../../lib/auth-provider";
+import { formatAgendaTime } from "../../lib/calendar-agenda";
+import {
+  HABIT_BASELINE_LABELS,
+  loadOnboardingProfile,
+  normalizeOnboardingProfile,
+  saveOnboardingProfile,
+  type OnboardingProfile,
+  type OnboardingProfileInput,
+} from "../../lib/onboarding-profile";
+import {
+  dispatchWearableConnectionsUpdated,
+  loadLocalWearableConnections,
+  mergeWearablesWithConnections,
+  saveLocalWearableConnections,
+  wearableDeviceSlug,
+  type WearableConnectionRecord,
+  type WearableConnectionStatus,
+} from "../../lib/wearable-partners";
+
+export default function ProfilePlanSections() {
+  const { user, ready } = useAuth();
+  const userScope = user?.id ?? user?.email ?? null;
+
+  const [onboarding, setOnboarding] = useState<OnboardingProfile>(() => normalizeOnboardingProfile(undefined));
+  const [storedConnections, setStoredConnections] = useState<WearableConnectionRecord[]>([]);
+  const [updatingDevice, setUpdatingDevice] = useState<string | null>(null);
+  const [connectionMessage, setConnectionMessage] = useState<string>("");
+  const [connectionWarning, setConnectionWarning] = useState<boolean>(false);
+
+  const connectionsRef = useRef<WearableConnectionRecord[]>(storedConnections);
+
+  useEffect(() => {
+    connectionsRef.current = storedConnections;
+  }, [storedConnections]);
+
+  useEffect(() => {
+    const onProfileUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<OnboardingProfile>).detail;
+      if (detail && typeof detail === "object") {
+        setOnboarding(normalizeOnboardingProfile(detail));
+      }
+    };
+    window.addEventListener("collective-wellness:profile-updated", onProfileUpdated);
+    return () => window.removeEventListener("collective-wellness:profile-updated", onProfileUpdated);
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    let active = true;
+    const controller = new AbortController();
+
+    async function hydrate() {
+      const localOnboarding = loadOnboardingProfile(window.localStorage, userScope);
+      const localConns = loadLocalWearableConnections(window.localStorage, userScope);
+      let resolvedOnboarding = localOnboarding;
+      let resolvedConns = localConns;
+
+      if (userScope) {
+        const [settingsResult, wearablesResult] = await Promise.allSettled([
+          fetch("/api/settings", {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal,
+          }).then(async (res) =>
+            res.ok ? (res.json() as Promise<{ onboardingProfile?: OnboardingProfileInput | null }>) : null,
+          ),
+          fetch("/api/wearables", {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal,
+          }).then(async (res) =>
+            res.ok ? (res.json() as Promise<{ connections?: WearableConnectionRecord[] }>) : null,
+          ),
+        ]);
+
+        if (settingsResult.status === "fulfilled" && settingsResult.value?.onboardingProfile) {
+          resolvedOnboarding = saveOnboardingProfile(
+            settingsResult.value.onboardingProfile,
+            window.localStorage,
+            userScope,
+          );
+        }
+        if (wearablesResult.status === "fulfilled" && Array.isArray(wearablesResult.value?.connections)) {
+          resolvedConns = saveLocalWearableConnections(
+            [...localConns, ...wearablesResult.value.connections],
+            window.localStorage,
+            userScope,
+          );
+        }
+      }
+
+      if (!active || controller.signal.aborted) return;
+      setOnboarding(resolvedOnboarding);
+      connectionsRef.current = resolvedConns;
+      setStoredConnections(resolvedConns);
+    }
+
+    void hydrate();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [ready, userScope]);
+
+  const wearableList = useMemo(
+    () =>
+      mergeWearablesWithConnections({
+        presetHardware: onboarding.hardware,
+        customWearables: onboarding.customWearables,
+        storedConnections,
+      }),
+    [onboarding.customWearables, onboarding.hardware, storedConnections],
+  );
+
+  async function handleToggleConnection(record: WearableConnectionRecord) {
+    const nextStatus: WearableConnectionStatus =
+      record.status === "connected" ? "not_connected" : "connected";
+    setUpdatingDevice(record.deviceName);
+    setConnectionWarning(false);
+
+    const optimisticRecord: WearableConnectionRecord = {
+      ...record,
+      status: nextStatus,
+      updatedAt: new Date().toISOString(),
+    };
+    const nextLocal = saveLocalWearableConnections(
+      [
+        ...connectionsRef.current.filter(
+          (item) => item.deviceName.toLowerCase() !== record.deviceName.toLowerCase(),
+        ),
+        optimisticRecord,
+      ],
+      window.localStorage,
+      userScope,
+    );
+    connectionsRef.current = nextLocal;
+    setStoredConnections(nextLocal);
+    dispatchWearableConnectionsUpdated(nextLocal);
+
+    if (!userScope) {
+      setConnectionMessage(
+        nextStatus === "connected"
+          ? `${record.deviceName} marked Connected via ${record.partnerApp} on this device.`
+          : `${record.deviceName} marked Not Connected on this device.`,
+      );
+      setUpdatingDevice(null);
+      return;
+    }
+
+    try {
+      const response = await fetch("/api/wearables", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          deviceName: record.deviceName,
+          partnerApp: record.partnerApp,
+          status: nextStatus,
+        }),
+      });
+      if (!response.ok) {
+        setConnectionWarning(true);
+        setConnectionMessage(
+          `Updated ${record.deviceName} locally. Cloud sync failed — try again.`,
+        );
+        return;
+      }
+      const data = await response.json() as { connections?: WearableConnectionRecord[] };
+      if (Array.isArray(data.connections)) {
+        const synced = saveLocalWearableConnections(data.connections, window.localStorage, userScope);
+        connectionsRef.current = synced;
+        setStoredConnections(synced);
+        dispatchWearableConnectionsUpdated(synced);
+      }
+      setConnectionMessage(
+        nextStatus === "connected"
+          ? `${record.deviceName} connected via ${record.partnerApp} and saved to your account.`
+          : `${record.deviceName} disconnected and saved to your account.`,
+      );
+    } catch {
+      setConnectionWarning(true);
+      setConnectionMessage(`Updated ${record.deviceName} locally. Cloud sync unavailable.`);
+    } finally {
+      setUpdatingDevice(null);
+    }
+  }
+
+  const allZones = [...onboarding.targetZones, ...onboarding.customTargetZones];
+  const allEquipment = [...onboarding.fitnessGoals.equipment, ...onboarding.customEquipment];
+
+  return (
+    <section
+      className="profile-plan-sections"
+      aria-label="Wellness questionnaire selections by section"
+      data-testid="profile-questionnaire-sections"
+    >
+      <div className="profile-sections-head">
+        <div>
+          <p className="eyebrow">QUESTIONNAIRE SELECTIONS BY SECTION</p>
+          <h2>Review and edit each part of your plan</h2>
+        </div>
+        <Link className="text-link" href="/onboarding">
+          Edit full questionnaire →
+        </Link>
+      </div>
+
+      <div className="profile-sections-grid">
+        {/* Section 1: Fitness Goals & Routine */}
+        <section className="profile-plan-card sh-card" data-testid="profile-section-fitness">
+          <div className="profile-plan-card-head">
+            <div>
+              <span className="eyebrow">FITNESS &amp; MOVEMENT</span>
+              <h3>Goals, routine &amp; equipment</h3>
+            </div>
+            <Link
+              href="/onboarding#section-fitness"
+              className="secondary-button profile-section-edit-link"
+              data-testid="profile-edit-fitness"
+            >
+              Edit Fitness →
+            </Link>
+          </div>
+          <dl className="profile-summary-list">
+            <div>
+              <dt>Split frequency</dt>
+              <dd>{onboarding.workoutDays} days / week</dd>
+            </div>
+            <div>
+              <dt>Primary modality</dt>
+              <dd>{onboarding.fitnessGoals.primaryModality}</dd>
+            </div>
+            <div>
+              <dt>Routine style</dt>
+              <dd>{onboarding.fitnessGoals.routinePreset}</dd>
+            </div>
+          </dl>
+          <div className="profile-chip-block">
+            <small>Target muscle groups</small>
+            <div className="profile-chip-row">
+              {allZones.length > 0 ? (
+                allZones.map((zone) => (
+                  <span key={zone} className="wearable-metric-chip">
+                    {zone}
+                  </span>
+                ))
+              ) : (
+                <span className="wearable-metric-chip">Balanced full body</span>
+              )}
+            </div>
+          </div>
+          <div className="profile-chip-block">
+            <small>Equipment</small>
+            <div className="profile-chip-row">
+              {allEquipment.map((item) => (
+                <span key={item} className="wearable-metric-chip">
+                  {item}
+                </span>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Section 2: Nutrition & Grocery Plan */}
+        <section className="profile-plan-card sh-card" data-testid="profile-section-nutrition">
+          <div className="profile-plan-card-head">
+            <div>
+              <span className="eyebrow">NUTRITION &amp; GROCERIES</span>
+              <h3>Diet schedule &amp; stores</h3>
+            </div>
+            <Link
+              href="/onboarding#section-nutrition"
+              className="secondary-button profile-section-edit-link"
+              data-testid="profile-edit-nutrition"
+            >
+              Edit Nutrition →
+            </Link>
+          </div>
+          <dl className="profile-summary-list">
+            <div>
+              <dt>Diet style</dt>
+              <dd>{onboarding.dietPlan.style}</dd>
+            </div>
+            <div>
+              <dt>Fasting window</dt>
+              <dd>{onboarding.fastingWindow}</dd>
+            </div>
+            <div>
+              <dt>Active days</dt>
+              <dd>
+                {onboarding.dietPlan.activeDaysPerWeek}d/wk ({onboarding.dietPlan.activeDays.join(", ")})
+              </dd>
+            </div>
+            <div>
+              <dt>Location &amp; budget</dt>
+              <dd>
+                {onboarding.location || "Not set"} · {onboarding.groceryBudget}
+              </dd>
+            </div>
+          </dl>
+          <div className="profile-chip-block">
+            <small>Preferred grocery stores</small>
+            <div className="profile-chip-row">
+              {onboarding.groceryStores.length > 0 ? (
+                onboarding.groceryStores.map((store) => (
+                  <span key={store} className="wearable-metric-chip">
+                    {store}
+                  </span>
+                ))
+              ) : (
+                <span className="wearable-metric-chip">Add nearby stores</span>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* Section 3: Habits & Mindfulness */}
+        <section className="profile-plan-card sh-card" data-testid="profile-section-habits">
+          <div className="profile-plan-card-head">
+            <div>
+              <span className="eyebrow">HABITS &amp; MINDFULNESS</span>
+              <h3>Daily anchors &amp; reminders</h3>
+            </div>
+            <Link
+              href="/onboarding#section-habits"
+              className="secondary-button profile-section-edit-link"
+              data-testid="profile-edit-habits"
+            >
+              Edit Habits →
+            </Link>
+          </div>
+          <dl className="profile-summary-list">
+            <div>
+              <dt>Meditation alarm</dt>
+              <dd>{formatAgendaTime(onboarding.habitBaselines.meditationAlarm)}</dd>
+            </div>
+            <div>
+              <dt>Timezone</dt>
+              <dd>{onboarding.habitBaselines.timezone}</dd>
+            </div>
+          </dl>
+          <div className="profile-chip-block">
+            <small>Tracked daily habits</small>
+            <div className="profile-chip-row">
+              {onboarding.habitBaselines.dailyHabits.map((key) => (
+                <span key={key} className="wearable-metric-chip">
+                  {HABIT_BASELINE_LABELS[key]}
+                </span>
+              ))}
+              {onboarding.customHabits.map((custom) => (
+                <span
+                  key={custom.key}
+                  className="wearable-metric-chip custom-habit-badge"
+                  data-testid={`profile-custom-habit-${custom.key}`}
+                >
+                  {custom.label}
+                </span>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Section 4: Wearables & Partner App Connections */}
+        <section className="profile-plan-card profile-wearables-card sh-card" data-testid="profile-section-wearables">
+          <div className="profile-plan-card-head">
+            <div>
+              <span className="eyebrow">WEARABLES &amp; PARTNER APPS</span>
+              <h3>Connected devices &amp; sync status</h3>
+            </div>
+            <Link
+              href="/onboarding#section-wearables"
+              className="secondary-button profile-section-edit-link"
+              data-testid="profile-edit-wearables"
+            >
+              Edit Wearables →
+            </Link>
+          </div>
+
+          {connectionMessage && (
+            <p
+              className={connectionWarning ? "save-warning" : "save-confirmation"}
+              role="status"
+              aria-live="polite"
+              data-testid="profile-wearable-sync-message"
+            >
+              {connectionMessage}
+            </p>
+          )}
+
+          {wearableList.length === 0 ? (
+            <p className="group-hint">
+              No wearables selected yet. Click <strong>Edit Wearables</strong> to choose from preset wearables or add your own custom device.
+            </p>
+          ) : (
+            <ul className="profile-wearables-list">
+              {wearableList.map((item) => {
+                const slug = wearableDeviceSlug(item.deviceName);
+                const isConnected = item.status === "connected";
+                const isBusy = updatingDevice === item.deviceName;
+                return (
+                  <li
+                    key={item.deviceName}
+                    className={isConnected ? "profile-wearable-row connected" : "profile-wearable-row"}
+                    data-testid={`profile-wearable-row-${slug}`}
+                  >
+                    <div className="profile-wearable-info">
+                      <strong>{item.deviceName}</strong>
+                      <small data-testid={`profile-wearable-partner-${slug}`}>
+                        Partner app: <strong>{item.partnerApp}</strong>
+                      </small>
+                    </div>
+
+                    <div className="profile-wearable-actions">
+                      <span
+                        className={isConnected ? "sh-status-badge tone-green" : "sh-status-badge tone-honey"}
+                        data-testid={`profile-wearable-status-${slug}`}
+                      >
+                        {isConnected ? "Connected" : "Not Connected"}
+                      </span>
+
+                      <button
+                        type="button"
+                        className={isConnected ? "secondary-button profile-connect-btn" : "primary-link profile-connect-btn"}
+                        disabled={isBusy}
+                        data-testid={`profile-wearable-connect-${slug}`}
+                        onClick={() => void handleToggleConnection(item)}
+                      >
+                        {isBusy
+                          ? "Updating..."
+                          : isConnected
+                            ? "Disconnect"
+                            : `Connect via ${item.partnerApp}`}
+                      </button>
+
+                      <a
+                        href={item.partnerUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-link profile-partner-portal-link"
+                        data-testid={`profile-wearable-portal-${slug}`}
+                      >
+                        {item.partnerApp} app ↗
+                      </a>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </div>
+    </section>
+  );
+}

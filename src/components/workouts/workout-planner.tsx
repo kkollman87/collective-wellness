@@ -110,6 +110,10 @@ export default function WorkoutPlanner() {
   });
   const [experience, setExperience] = useState<ExperienceLevel>("Intermediate");
   const [targetMuscles, setTargetMuscles] = useState<string[]>(["Chest", "Back", "Thighs", "Core"]);
+  const [customTargetZones, setCustomTargetZones] = useState<string[]>([]);
+  const [customEquipment, setCustomEquipment] = useState<string[]>([]);
+  const [newCustomZone, setNewCustomZone] = useState<string>("");
+  const [newCustomEquip, setNewCustomEquip] = useState<string>("");
   const [fitnessGoals, setFitnessGoals] = useState<FitnessGoalConfig>(() => ({ ...DEFAULT_FITNESS_GOALS }));
   const [syncNotice, setSyncNotice] = useState<string>("");
   const [syncWarning, setSyncWarning] = useState<boolean>(false);
@@ -194,6 +198,8 @@ export default function WorkoutPlanner() {
       const nextGoals = normalized.fitnessGoals;
       setFrequency(nextFreq);
       setTargetMuscles(nextZones);
+      setCustomTargetZones(normalized.customTargetZones);
+      setCustomEquipment(normalized.customEquipment);
       setFitnessGoals(nextGoals);
       setConnectedWearables(normalized.hardware);
       rebuildProgram(nextFreq, week, experience, nextZones, bodyComp, nextGoals);
@@ -214,6 +220,8 @@ export default function WorkoutPlanner() {
       const localBodyComp = localBodyCompHistory[0] ?? null;
       let resolvedFreq = [2, 3, 4, 5].includes(localProfile.workoutDays) ? localProfile.workoutDays : 3;
       let resolvedZones = localProfile.targetZones.length > 0 ? localProfile.targetZones : ["Chest", "Back", "Thighs", "Core"];
+      let resolvedCustomZones = localProfile.customTargetZones;
+      let resolvedCustomEquipment = localProfile.customEquipment;
       let resolvedGoals = localProfile.fitnessGoals;
       let resolvedWearables = localProfile.hardware;
       let resolvedCycleStart = loadCycleStartDate(localStorage, userScope) ?? currentToday.dateKey;
@@ -238,6 +246,8 @@ export default function WorkoutPlanner() {
               const normalized = normalizeOnboardingProfile(settings.onboardingProfile);
               resolvedFreq = [2, 3, 4, 5].includes(normalized.workoutDays) ? normalized.workoutDays : resolvedFreq;
               if (normalized.targetZones.length > 0) resolvedZones = normalized.targetZones;
+              resolvedCustomZones = normalized.customTargetZones;
+              resolvedCustomEquipment = normalized.customEquipment;
               resolvedGoals = normalized.fitnessGoals;
               if (normalized.hardware.length > 0) resolvedWearables = normalized.hardware;
             }
@@ -285,6 +295,8 @@ export default function WorkoutPlanner() {
               const hydratedZones = Array.isArray(data.targetZones) && data.targetZones.length > 0 ? data.targetZones : resolvedZones;
               setFitnessGoals(hydratedGoals);
               setTargetMuscles(hydratedZones);
+              setCustomTargetZones(resolvedCustomZones);
+              setCustomEquipment(resolvedCustomEquipment);
               setDays(data.days);
               return;
             }
@@ -305,6 +317,8 @@ export default function WorkoutPlanner() {
       setWeek(resolvedWeek);
       setFitnessGoals(resolvedGoals);
       setTargetMuscles(resolvedZones);
+      setCustomTargetZones(resolvedCustomZones);
+      setCustomEquipment(resolvedCustomEquipment);
       rebuildProgram(resolvedFreq, resolvedWeek, "Intermediate", resolvedZones, localBodyComp, resolvedGoals);
     }
 
@@ -346,6 +360,8 @@ export default function WorkoutPlanner() {
     async (next: {
       workoutDays: number;
       targetZones: string[];
+      customTargetZones?: string[];
+      customEquipment?: string[];
       fitnessGoals: FitnessGoalConfig;
       weekVal?: number;
       expVal?: ExperienceLevel;
@@ -353,8 +369,12 @@ export default function WorkoutPlanner() {
       userEditedRef.current = true;
       const w = next.weekVal ?? week;
       const exp = next.expVal ?? experience;
+      const nextCustomZones = next.customTargetZones ?? customTargetZones;
+      const nextCustomEquip = next.customEquipment ?? customEquipment;
       setFrequency(next.workoutDays);
       setTargetMuscles(next.targetZones);
+      setCustomTargetZones(nextCustomZones);
+      setCustomEquipment(nextCustomEquip);
       setFitnessGoals(next.fitnessGoals);
       setDayStatus({});
       setDayStatusWarning({});
@@ -367,6 +387,8 @@ export default function WorkoutPlanner() {
           ...currentProfile,
           workoutDays: next.workoutDays,
           targetZones: next.targetZones,
+          customTargetZones: nextCustomZones,
+          customEquipment: nextCustomEquip,
           fitnessGoals: next.fitnessGoals,
         },
         window.localStorage,
@@ -391,6 +413,8 @@ export default function WorkoutPlanner() {
             kind: "fitness_preferences",
             workoutDays: next.workoutDays,
             targetZones: next.targetZones,
+            customTargetZones: nextCustomZones,
+            customEquipment: nextCustomEquip,
             fitnessGoals: next.fitnessGoals,
             week: w,
             experience: exp,
@@ -414,7 +438,7 @@ export default function WorkoutPlanner() {
         setSyncNotice("Routine updated locally. Cloud sync unavailable.");
       }
     },
-    [bodyComp, experience, rebuildProgram, userScope, week],
+    [bodyComp, customEquipment, customTargetZones, experience, rebuildProgram, userScope, week],
   );
 
   function handleConfigChange(nextFreq: number, nextWeek: number, nextExp: ExperienceLevel) {
@@ -868,6 +892,56 @@ export default function WorkoutPlanner() {
                   </button>
                 );
               })}
+              {customTargetZones.map((zone) => (
+                <span key={zone} className="fitness-sync-chip selected custom-sync-chip" data-testid="fitness-custom-zone-chip">
+                  <span>{zone}</span>
+                  <button
+                    type="button"
+                    className="chip-remove-btn"
+                    aria-label={`Remove custom target zone ${zone}`}
+                    onClick={() =>
+                      void syncFitnessPreferencesTwoWay({
+                        workoutDays: frequency,
+                        targetZones: targetMuscles,
+                        customTargetZones: customTargetZones.filter((z) => z !== zone),
+                        fitnessGoals,
+                      })
+                    }
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+            <div className="custom-option-row compact">
+              <input
+                type="text"
+                placeholder="Add custom focus area..."
+                aria-label="Add custom focus area in Workouts"
+                data-testid="fitness-add-custom-zone-input"
+                value={newCustomZone}
+                onChange={(e) => setNewCustomZone(e.target.value)}
+              />
+              <button
+                type="button"
+                className="secondary-button"
+                data-testid="fitness-add-custom-zone-btn"
+                onClick={() => {
+                  const clean = newCustomZone.trim().replace(/\s+/g, " ").slice(0, 48);
+                  if (!clean) return;
+                  if (!customTargetZones.some((item) => item.toLowerCase() === clean.toLowerCase())) {
+                    void syncFitnessPreferencesTwoWay({
+                      workoutDays: frequency,
+                      targetZones: targetMuscles,
+                      customTargetZones: [...customTargetZones, clean].slice(0, 12),
+                      fitnessGoals,
+                    });
+                  }
+                  setNewCustomZone("");
+                }}
+              >
+                Add +
+              </button>
             </div>
           </div>
 
@@ -901,6 +975,56 @@ export default function WorkoutPlanner() {
                   </button>
                 );
               })}
+              {customEquipment.map((item) => (
+                <span key={item} className="fitness-sync-chip selected custom-sync-chip" data-testid="fitness-custom-equipment-chip">
+                  <span>{item}</span>
+                  <button
+                    type="button"
+                    className="chip-remove-btn"
+                    aria-label={`Remove custom equipment ${item}`}
+                    onClick={() =>
+                      void syncFitnessPreferencesTwoWay({
+                        workoutDays: frequency,
+                        targetZones: targetMuscles,
+                        customEquipment: customEquipment.filter((entry) => entry !== item),
+                        fitnessGoals,
+                      })
+                    }
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+            <div className="custom-option-row compact">
+              <input
+                type="text"
+                placeholder="Add custom equipment..."
+                aria-label="Add custom equipment in Workouts"
+                data-testid="fitness-add-custom-equipment-input"
+                value={newCustomEquip}
+                onChange={(e) => setNewCustomEquip(e.target.value)}
+              />
+              <button
+                type="button"
+                className="secondary-button"
+                data-testid="fitness-add-custom-equipment-btn"
+                onClick={() => {
+                  const clean = newCustomEquip.trim().replace(/\s+/g, " ").slice(0, 48);
+                  if (!clean) return;
+                  if (!customEquipment.some((item) => item.toLowerCase() === clean.toLowerCase())) {
+                    void syncFitnessPreferencesTwoWay({
+                      workoutDays: frequency,
+                      targetZones: targetMuscles,
+                      customEquipment: [...customEquipment, clean].slice(0, 12),
+                      fitnessGoals,
+                    });
+                  }
+                  setNewCustomEquip("");
+                }}
+              >
+                Add +
+              </button>
             </div>
           </div>
 

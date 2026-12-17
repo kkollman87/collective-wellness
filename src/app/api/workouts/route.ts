@@ -365,6 +365,8 @@ async function saveWorkout(request: Request) {
       bodyFatPercent?: unknown;
       workoutDays?: unknown;
       targetZones?: unknown;
+      customTargetZones?: unknown;
+      customEquipment?: unknown;
       fitnessGoals?: unknown;
       primaryModality?: unknown;
       equipment?: unknown;
@@ -390,6 +392,10 @@ async function saveWorkout(request: Request) {
       ...currentProfile,
       workoutDays: body.workoutDays !== undefined ? body.workoutDays : currentProfile.workoutDays,
       targetZones: body.targetZones !== undefined ? body.targetZones : currentProfile.targetZones,
+      customTargetZones:
+        body.customTargetZones !== undefined ? body.customTargetZones : currentProfile.customTargetZones,
+      customEquipment:
+        body.customEquipment !== undefined ? body.customEquipment : currentProfile.customEquipment,
       fitnessGoals: {
         primaryModality:
           body.primaryModality !== undefined
