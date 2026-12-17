@@ -17,9 +17,12 @@ import {
   loadLocalWearableConnections,
   mergeWearablesWithConnections,
   saveLocalWearableConnections,
+  WEARABLE_CONNECTIONS_UPDATED_EVENT,
+  WEARABLE_SYNC_METHODS,
   wearableDeviceSlug,
   type WearableConnectionRecord,
   type WearableConnectionStatus,
+  type WearableSyncMethod,
 } from "../../lib/wearable-partners";
 
 export default function ProfilePlanSections() {
@@ -46,7 +49,18 @@ export default function ProfilePlanSections() {
       }
     };
     window.addEventListener("collective-wellness:profile-updated", onProfileUpdated);
-    return () => window.removeEventListener("collective-wellness:profile-updated", onProfileUpdated);
+    const onConnectionsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<WearableConnectionRecord[]>).detail;
+      if (Array.isArray(detail)) {
+        connectionsRef.current = detail;
+        setStoredConnections(detail);
+      }
+    };
+    window.addEventListener(WEARABLE_CONNECTIONS_UPDATED_EVENT, onConnectionsUpdated);
+    return () => {
+      window.removeEventListener("collective-wellness:profile-updated", onProfileUpdated);
+      window.removeEventListener(WEARABLE_CONNECTIONS_UPDATED_EVENT, onConnectionsUpdated);
+    };
   }, []);
 
   useEffect(() => {
@@ -117,14 +131,20 @@ export default function ProfilePlanSections() {
     [onboarding.customWearables, onboarding.hardware, storedConnections],
   );
 
-  async function handleToggleConnection(record: WearableConnectionRecord) {
+  async function handleToggleConnection(
+    record: WearableConnectionRecord,
+    overrideStatus?: WearableConnectionStatus,
+    overrideSyncMethod?: WearableSyncMethod,
+  ) {
     const nextStatus: WearableConnectionStatus =
-      record.status === "connected" ? "not_connected" : "connected";
+      overrideStatus ?? (record.status === "connected" ? "not_connected" : "connected");
+    const nextSyncMethod: WearableSyncMethod = overrideSyncMethod ?? record.syncMethod;
     setUpdatingDevice(record.deviceName);
     setConnectionWarning(false);
 
     const optimisticRecord: WearableConnectionRecord = {
       ...record,
+      syncMethod: nextSyncMethod,
       status: nextStatus,
       updatedAt: new Date().toISOString(),
     };
@@ -145,8 +165,8 @@ export default function ProfilePlanSections() {
     if (!userScope) {
       setConnectionMessage(
         nextStatus === "connected"
-          ? `${record.deviceName} marked Connected via ${record.partnerApp} on this device.`
-          : `${record.deviceName} marked Not Connected on this device.`,
+          ? `${record.deviceName} marked Connected via ${record.partnerApp} (${nextSyncMethod}) on this device.`
+          : `${record.deviceName} marked Not Connected (${nextSyncMethod}) on this device.`,
       );
       setUpdatingDevice(null);
       return;
@@ -160,6 +180,7 @@ export default function ProfilePlanSections() {
         body: JSON.stringify({
           deviceName: record.deviceName,
           partnerApp: record.partnerApp,
+          syncMethod: nextSyncMethod,
           status: nextStatus,
         }),
       });
@@ -170,17 +191,27 @@ export default function ProfilePlanSections() {
         );
         return;
       }
-      const data = await response.json() as { connections?: WearableConnectionRecord[] };
-      if (Array.isArray(data.connections)) {
-        const synced = saveLocalWearableConnections(data.connections, window.localStorage, userScope);
+      const data = await response.json() as {
+        connection?: WearableConnectionRecord;
+        connections?: WearableConnectionRecord[];
+        storedConnections?: WearableConnectionRecord[];
+      };
+      const serverRows = Array.isArray(data.storedConnections)
+        ? data.storedConnections
+        : Array.isArray(data.connections)
+          ? data.connections
+          : [];
+      if (serverRows.length > 0 || data.connection) {
+        const merged = data.connection ? [...serverRows, data.connection] : serverRows;
+        const synced = saveLocalWearableConnections(merged, window.localStorage, userScope);
         connectionsRef.current = synced;
         setStoredConnections(synced);
         dispatchWearableConnectionsUpdated(synced);
       }
       setConnectionMessage(
         nextStatus === "connected"
-          ? `${record.deviceName} connected via ${record.partnerApp} and saved to your account.`
-          : `${record.deviceName} disconnected and saved to your account.`,
+          ? `${record.deviceName} connected via ${record.partnerApp} (${nextSyncMethod}) and saved to your account.`
+          : `${record.deviceName} updated (${nextSyncMethod}) and saved to your account.`,
       );
     } catch {
       setConnectionWarning(true);
@@ -410,11 +441,29 @@ export default function ProfilePlanSections() {
                     <div className="profile-wearable-info">
                       <strong>{item.deviceName}</strong>
                       <small data-testid={`profile-wearable-partner-${slug}`}>
-                        Partner app: <strong>{item.partnerApp}</strong>
+                        Partner app: <strong>{item.partnerApp}</strong> · Sync:{" "}
+                        <strong data-testid={`profile-wearable-method-${slug}`}>{item.syncMethod}</strong>
                       </small>
                     </div>
 
                     <div className="profile-wearable-actions">
+                      <select
+                        className="wearable-inline-method-select"
+                        aria-label={`Sync method for ${item.deviceName}`}
+                        data-testid={`profile-wearable-method-select-${slug}`}
+                        value={item.syncMethod}
+                        disabled={isBusy}
+                        onChange={(e) =>
+                          void handleToggleConnection(item, item.status, e.target.value as WearableSyncMethod)
+                        }
+                      >
+                        {WEARABLE_SYNC_METHODS.map((method) => (
+                          <option key={method} value={method}>
+                            {method}
+                          </option>
+                        ))}
+                      </select>
+
                       <span
                         className={isConnected ? "sh-status-badge tone-green" : "sh-status-badge tone-honey"}
                         data-testid={`profile-wearable-status-${slug}`}

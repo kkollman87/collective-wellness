@@ -38,9 +38,21 @@ import {
   type WorkoutRoutinePreset,
 } from "../../lib/onboarding-profile";
 import {
+  dispatchWearableConnectionsUpdated,
+  loadLocalWearableConnections,
+  mergeWearablesWithConnections,
   PARTNER_APP_NAMES,
   resolveWearablePartnerApp,
+  resolveWearableSyncMethod,
+  saveLocalWearableConnections,
+  UNLISTED_WEARABLE_SUGGESTIONS,
+  WEARABLE_CONNECTIONS_UPDATED_EVENT,
+  WEARABLE_SYNC_METHODS,
+  wearableDeviceSlug,
   type PartnerAppName,
+  type WearableConnectionRecord,
+  type WearableConnectionStatus,
+  type WearableSyncMethod,
 } from "../../lib/wearable-partners";
 
 import {
@@ -93,8 +105,16 @@ export default function QuestionnaireEngine({
   const [customHabitInput, setCustomHabitInput] = useState<string>("");
   const [customWearableInput, setCustomWearableInput] = useState<string>("");
   const [customWearablePartner, setCustomWearablePartner] = useState<PartnerAppName>("Google Fit / Health Connect");
+  const [customWearableSyncMethod, setCustomWearableSyncMethod] = useState<WearableSyncMethod>(
+    "Health Connect/Apple Health bridge",
+  );
+  const [storedConnections, setStoredConnections] = useState<WearableConnectionRecord[]>([]);
+  const [pairingDevice, setPairingDevice] = useState<string | null>(null);
+  const [pairingNotice, setPairingNotice] = useState<string>("");
+  const [pairingWarning, setPairingWarning] = useState<boolean>(false);
   const [selectedWolf, setSelectedWolf] = useState<DancingWolfPresetId>(DEFAULT_WOLF_PRESET_ID);
   const wolfPickedRef = useRef(false);
+  const connectionsRef = useRef<WearableConnectionRecord[]>([]);
 
   const mountedRef = useRef(true);
   const dirtyRef = useRef(false);
@@ -506,15 +526,81 @@ export default function QuestionnaireEngine({
     }));
   }
 
+  useEffect(() => {
+    connectionsRef.current = storedConnections;
+  }, [storedConnections]);
+
+  useEffect(() => {
+    const onConnectionsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<WearableConnectionRecord[]>).detail;
+      if (Array.isArray(detail)) {
+        connectionsRef.current = detail;
+        setStoredConnections(detail);
+      }
+    };
+    window.addEventListener(WEARABLE_CONNECTIONS_UPDATED_EVENT, onConnectionsUpdated);
+    return () => window.removeEventListener(WEARABLE_CONNECTIONS_UPDATED_EVENT, onConnectionsUpdated);
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    let active = true;
+    const controller = new AbortController();
+
+    async function hydrateWearableConnections() {
+      const localConns = loadLocalWearableConnections(window.localStorage, userScope);
+      let resolved = localConns;
+
+      if (userScope) {
+        try {
+          const res = await fetch("/api/wearables", {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal,
+          });
+          if (res.ok) {
+            const data = (await res.json()) as {
+              connections?: WearableConnectionRecord[];
+              storedConnections?: WearableConnectionRecord[];
+            };
+            const serverRows = Array.isArray(data.storedConnections)
+              ? data.storedConnections
+              : Array.isArray(data.connections)
+                ? data.connections
+                : [];
+            resolved = saveLocalWearableConnections(
+              [...localConns, ...serverRows],
+              window.localStorage,
+              userScope,
+            );
+          }
+        } catch {
+          /* fall back to local wearable connection state */
+        }
+      }
+
+      if (!active || controller.signal.aborted) return;
+      connectionsRef.current = resolved;
+      setStoredConnections(resolved);
+    }
+
+    void hydrateWearableConnections();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [ready, userScope]);
+
   function handleAddCustomWearable() {
     const clean = customWearableInput.trim().replace(/\s+/g, " ").slice(0, 52);
     if (!clean) return;
     const partner = resolveWearablePartnerApp(clean, customWearablePartner);
+    const syncMethod = resolveWearableSyncMethod(clean, partner.name, customWearableSyncMethod);
     updateProfile((current) => {
       if (current.customWearables.some((item) => item.name.toLowerCase() === clean.toLowerCase())) {
         return current;
       }
-      const next: CustomWearableItem = { name: clean, partnerApp: partner.name };
+      const next: CustomWearableItem = { name: clean, partnerApp: partner.name, syncMethod };
       return {
         ...current,
         customWearables: [...current.customWearables, next].slice(0, 12),
@@ -523,11 +609,122 @@ export default function QuestionnaireEngine({
     setCustomWearableInput("");
   }
 
+  function handlePickUnlistedSuggestion(deviceName: string) {
+    const partner = resolveWearablePartnerApp(deviceName);
+    setCustomWearableInput(deviceName);
+    setCustomWearablePartner(partner.name);
+    setCustomWearableSyncMethod(partner.defaultSyncMethod);
+  }
+
   function handleRemoveCustomWearable(name: string) {
     updateProfile((current) => ({
       ...current,
       customWearables: current.customWearables.filter((item) => item.name !== name),
     }));
+  }
+
+  const selectedWearableConnections = useMemo(
+    () =>
+      mergeWearablesWithConnections({
+        presetHardware: profile.hardware,
+        customWearables: profile.customWearables,
+        storedConnections,
+      }),
+    [profile.customWearables, profile.hardware, storedConnections],
+  );
+
+  async function handleToggleWearablePairing(
+    record: WearableConnectionRecord,
+    overrideStatus?: WearableConnectionStatus,
+    overrideSyncMethod?: WearableSyncMethod,
+  ) {
+    const nextStatus: WearableConnectionStatus =
+      overrideStatus ?? (record.status === "connected" ? "not_connected" : "connected");
+    const nextSyncMethod: WearableSyncMethod = overrideSyncMethod ?? record.syncMethod;
+    setPairingDevice(record.deviceName);
+    setPairingWarning(false);
+
+    const optimistic: WearableConnectionRecord = {
+      ...record,
+      syncMethod: nextSyncMethod,
+      status: nextStatus,
+      updatedAt: new Date().toISOString(),
+    };
+    const nextLocal = saveLocalWearableConnections(
+      [
+        ...connectionsRef.current.filter(
+          (item) => item.deviceName.toLowerCase() !== record.deviceName.toLowerCase(),
+        ),
+        optimistic,
+      ],
+      window.localStorage,
+      userScope,
+    );
+    connectionsRef.current = nextLocal;
+    setStoredConnections(nextLocal);
+    dispatchWearableConnectionsUpdated(nextLocal);
+
+    if (!userScope) {
+      setPairingNotice(
+        nextStatus === "connected"
+          ? `${record.deviceName} paired via ${record.partnerApp} (${nextSyncMethod}) on this device.`
+          : `${record.deviceName} marked Not Connected on this device.`,
+      );
+      setPairingDevice(null);
+      return;
+    }
+
+    try {
+      const response = await fetch("/api/wearables", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          deviceName: record.deviceName,
+          partnerApp: record.partnerApp,
+          syncMethod: nextSyncMethod,
+          status: nextStatus,
+        }),
+      });
+      if (!response.ok) {
+        setPairingWarning(true);
+        setPairingNotice(`Updated ${record.deviceName} locally. Cloud sync failed — try again.`);
+        return;
+      }
+      const data = (await response.json()) as {
+        connection?: WearableConnectionRecord;
+        connections?: WearableConnectionRecord[];
+        storedConnections?: WearableConnectionRecord[];
+      };
+      const serverRows = Array.isArray(data.storedConnections)
+        ? data.storedConnections
+        : Array.isArray(data.connections)
+          ? data.connections
+          : [];
+      const mergedRows = data.connection
+        ? [
+            ...connectionsRef.current.filter(
+              (item) => item.deviceName.toLowerCase() !== data.connection!.deviceName.toLowerCase(),
+            ),
+            ...serverRows,
+            data.connection,
+          ]
+        : [...connectionsRef.current, ...serverRows];
+      const synced = saveLocalWearableConnections(mergedRows, window.localStorage, userScope);
+      connectionsRef.current = synced;
+      setStoredConnections(synced);
+      dispatchWearableConnectionsUpdated(synced);
+      setPairingNotice(
+        nextStatus === "connected"
+          ? `${record.deviceName} paired via ${record.partnerApp} (${nextSyncMethod}) and saved to your account.`
+          : `${record.deviceName} disconnected and saved to your account.`,
+      );
+    } catch {
+      setPairingWarning(true);
+      setPairingNotice(`Updated ${record.deviceName} locally. Cloud sync unavailable.`);
+    } finally {
+      setPairingDevice(null);
+    }
   }
 
   const workoutIndices = workoutIndicesFor(profile.workoutDays);
@@ -1067,9 +1264,9 @@ export default function QuestionnaireEngine({
         <p className="eyebrow">
           HARDWARE SYNC · {profile.hardware.length + profile.customWearables.length} SELECTED
         </p>
-        <h2>Connect your wearable hardware and required partner apps.</h2>
+        <h2>Connect your wearable hardware, partner apps, and sync methods.</h2>
         <p className="group-hint">
-          Every preset and custom wearable maps directly to its required partner app for connection management on your User Profile.
+          Select preset platforms or add any unlisted wearable (e.g., Amazfit, Coros, Suunto, Ultrahuman, or niche trackers), pick its partner app and sync method, and pair directly from here or your User Profile.
         </p>
         <div className="choice-grid" role="group" aria-label="Hardware sync devices">
           {devices.map((device) => {
@@ -1084,7 +1281,9 @@ export default function QuestionnaireEngine({
                 />
                 <span className="wearable-choice-text">
                   <span>{device}</span>
-                  <small>via {partner.name}</small>
+                  <small>
+                    via {partner.name} · {partner.defaultSyncMethod}
+                  </small>
                 </span>
               </label>
             );
@@ -1093,7 +1292,9 @@ export default function QuestionnaireEngine({
             <span key={item.name} className="choice-chip custom-added-chip" data-testid="onboarding-custom-wearable-chip">
               <span className="wearable-choice-text">
                 <span>{item.name}</span>
-                <small>via {item.partnerApp}</small>
+                <small>
+                  via {item.partnerApp} · {item.syncMethod}
+                </small>
               </span>
               <button
                 type="button"
@@ -1107,48 +1308,191 @@ export default function QuestionnaireEngine({
           ))}
         </div>
 
-        <div className="custom-option-row custom-wearable-row">
-          <input
-            type="text"
-            placeholder="Add custom wearable (e.g. Coros Pace 3, Galaxy Watch 7)"
-            aria-label="Add custom wearable device"
-            data-testid="add-custom-wearable-input"
-            value={customWearableInput}
-            onChange={(e) => {
-              const nextVal = e.target.value;
-              setCustomWearableInput(nextVal);
-              if (nextVal.trim().length >= 3) {
-                setCustomWearablePartner(resolveWearablePartnerApp(nextVal).name);
-              }
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                handleAddCustomWearable();
-              }
-            }}
-          />
-          <select
-            aria-label="Required partner app for custom wearable"
-            data-testid="add-custom-wearable-partner"
-            value={customWearablePartner}
-            onChange={(e) => setCustomWearablePartner(e.target.value as PartnerAppName)}
-          >
-            {PARTNER_APP_NAMES.map((app) => (
-              <option key={app} value={app}>
-                Partner: {app}
-              </option>
+        <div className="unlisted-wearable-box" data-testid="unlisted-wearable-builder">
+          <div className="unlisted-suggestions-row">
+            <small className="unlisted-suggestions-label">Quick-fill unlisted tracker:</small>
+            {UNLISTED_WEARABLE_SUGGESTIONS.map((deviceName) => (
+              <button
+                key={deviceName}
+                type="button"
+                className="fitness-sync-chip"
+                data-testid={`suggest-wearable-${wearableDeviceSlug(deviceName)}`}
+                onClick={() => handlePickUnlistedSuggestion(deviceName)}
+              >
+                + {deviceName}
+              </button>
             ))}
-          </select>
-          <button
-            type="button"
-            className="secondary-button"
-            data-testid="add-custom-wearable-btn"
-            onClick={handleAddCustomWearable}
-          >
-            Add wearable +
-          </button>
+          </div>
+
+          <div className="custom-option-row custom-wearable-row">
+            <input
+              type="text"
+              placeholder="Add custom or unlisted wearable (Amazfit, Coros, Suunto, Ultrahuman...)"
+              aria-label="Add custom wearable device"
+              data-testid="add-custom-wearable-input"
+              value={customWearableInput}
+              onChange={(e) => {
+                const nextVal = e.target.value;
+                setCustomWearableInput(nextVal);
+                if (nextVal.trim().length >= 3) {
+                  const resolvedPartner = resolveWearablePartnerApp(nextVal);
+                  setCustomWearablePartner(resolvedPartner.name);
+                  setCustomWearableSyncMethod(resolvedPartner.defaultSyncMethod);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleAddCustomWearable();
+                }
+              }}
+            />
+            <select
+              aria-label="Required partner app for custom wearable"
+              data-testid="add-custom-wearable-partner"
+              value={customWearablePartner}
+              onChange={(e) => {
+                const nextPartnerName = e.target.value as PartnerAppName;
+                setCustomWearablePartner(nextPartnerName);
+                const info = resolveWearablePartnerApp(customWearableInput || nextPartnerName, nextPartnerName);
+                setCustomWearableSyncMethod(info.defaultSyncMethod);
+              }}
+            >
+              {PARTNER_APP_NAMES.map((app) => (
+                <option key={app} value={app}>
+                  Partner: {app}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Sync method for custom wearable"
+              data-testid="add-custom-wearable-sync-method"
+              value={customWearableSyncMethod}
+              onChange={(e) => setCustomWearableSyncMethod(e.target.value as WearableSyncMethod)}
+            >
+              {WEARABLE_SYNC_METHODS.map((method) => (
+                <option key={method} value={method}>
+                  Sync: {method}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="secondary-button"
+              data-testid="add-custom-wearable-btn"
+              onClick={handleAddCustomWearable}
+            >
+              Add wearable +
+            </button>
+          </div>
         </div>
+
+        {selectedWearableConnections.length > 0 && (
+          <div className="onboarding-pairing-panel" data-testid="onboarding-wearable-pairing-list">
+            <div className="onboarding-pairing-head">
+              <div>
+                <span className="eyebrow">DIRECT PAIRING &amp; LIVE SYNC STATUS</span>
+                <p className="group-hint">
+                  Pair any selected preset or custom wearable now — connection status syncs immediately to Neon PostgreSQL and your User Profile.
+                </p>
+              </div>
+              <Link className="text-link" href="/profile">
+                Manage in Profile →
+              </Link>
+            </div>
+
+            {pairingNotice && (
+              <p
+                className={pairingWarning ? "save-warning" : "save-confirmation"}
+                aria-live="polite"
+                data-testid="onboarding-wearable-sync-message"
+              >
+                {pairingNotice}
+              </p>
+            )}
+
+            <ul className="profile-wearables-list">
+              {selectedWearableConnections.map((item) => {
+                const slug = wearableDeviceSlug(item.deviceName);
+                const isConnected = item.status === "connected";
+                const isBusy = pairingDevice === item.deviceName;
+                return (
+                  <li
+                    key={item.deviceName}
+                    className={isConnected ? "profile-wearable-row connected" : "profile-wearable-row"}
+                    data-testid={`onboarding-wearable-row-${slug}`}
+                  >
+                    <div className="profile-wearable-info">
+                      <strong>{item.deviceName}</strong>
+                      <small data-testid={`onboarding-wearable-meta-${slug}`}>
+                        Partner: <strong>{item.partnerApp}</strong> · Method:{" "}
+                        <strong data-testid={`onboarding-wearable-method-${slug}`}>{item.syncMethod}</strong>
+                      </small>
+                    </div>
+
+                    <div className="profile-wearable-actions">
+                      <select
+                        className="wearable-inline-method-select"
+                        aria-label={`Sync method for ${item.deviceName}`}
+                        data-testid={`onboarding-wearable-method-select-${slug}`}
+                        value={item.syncMethod}
+                        disabled={isBusy}
+                        onChange={(e) => {
+                          const nextMethod = e.target.value as WearableSyncMethod;
+                          updateProfile((current) => ({
+                            ...current,
+                            customWearables: current.customWearables.map((cw) =>
+                              cw.name.toLowerCase() === item.deviceName.toLowerCase()
+                                ? { ...cw, syncMethod: nextMethod }
+                                : cw,
+                            ),
+                          }));
+                          void handleToggleWearablePairing(item, item.status, nextMethod);
+                        }}
+                      >
+                        {WEARABLE_SYNC_METHODS.map((method) => (
+                          <option key={method} value={method}>
+                            {method}
+                          </option>
+                        ))}
+                      </select>
+
+                      <span
+                        className={isConnected ? "sh-status-badge tone-green" : "sh-status-badge tone-honey"}
+                        data-testid={`onboarding-wearable-status-${slug}`}
+                      >
+                        {isConnected ? "Connected" : "Not Connected"}
+                      </span>
+
+                      <button
+                        type="button"
+                        className={isConnected ? "secondary-button profile-connect-btn" : "primary-link profile-connect-btn"}
+                        disabled={isBusy}
+                        data-testid={`onboarding-wearable-connect-${slug}`}
+                        onClick={() => void handleToggleWearablePairing(item)}
+                      >
+                        {isBusy
+                          ? "Pairing..."
+                          : isConnected
+                            ? "Disconnect"
+                            : `Pair via ${item.partnerApp}`}
+                      </button>
+
+                      <a
+                        href={item.partnerUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-link profile-partner-portal-link"
+                      >
+                        Portal ↗
+                      </a>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
       </section>
 
       <div className="onboarding-actions">

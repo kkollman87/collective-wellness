@@ -2,6 +2,7 @@ import { createSchemaHealer } from "./api-error";
 import { sql } from "./db";
 import {
   resolveWearablePartnerApp,
+  resolveWearableSyncMethod,
   type WearableConnectionRecord,
   type WearableConnectionStatus,
 } from "./wearable-partners";
@@ -146,6 +147,7 @@ export async function upsertWearableSnapshot(input: {
 type WearableConnectionRow = {
   device_name: string;
   partner_app: string;
+  sync_method: string | null;
   status: string;
   updated_at: string | null;
 };
@@ -155,11 +157,13 @@ export const withWearableConnectionsSchemaHeal = createSchemaHealer(async () => 
     user_id TEXT NOT NULL,
     device_name TEXT NOT NULL,
     partner_app TEXT NOT NULL,
+    sync_method TEXT NOT NULL DEFAULT 'OAuth/API',
     status TEXT NOT NULL DEFAULT 'not_connected',
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (user_id, device_name)
   )`;
   await sql`ALTER TABLE wearable_connections ADD COLUMN IF NOT EXISTS partner_app TEXT NOT NULL DEFAULT 'Google Fit / Health Connect'`;
+  await sql`ALTER TABLE wearable_connections ADD COLUMN IF NOT EXISTS sync_method TEXT NOT NULL DEFAULT 'OAuth/API'`;
   await sql`ALTER TABLE wearable_connections ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'not_connected'`;
   await sql`ALTER TABLE wearable_connections ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`;
 });
@@ -168,6 +172,7 @@ export async function loadUserWearableConnections(userId: string): Promise<Weara
   const rows = await withWearableConnectionsSchemaHeal(
     () => sql`SELECT device_name,
         partner_app,
+        sync_method,
         status,
         updated_at::text AS updated_at
       FROM wearable_connections
@@ -177,10 +182,12 @@ export async function loadUserWearableConnections(userId: string): Promise<Weara
 
   return rows.map((row) => {
     const partner = resolveWearablePartnerApp(row.device_name, row.partner_app);
+    const syncMethod = resolveWearableSyncMethod(row.device_name, partner.name, row.sync_method);
     return {
       deviceName: row.device_name,
       partnerApp: partner.name,
       partnerUrl: partner.connectUrl,
+      syncMethod,
       status: row.status === "connected" ? "connected" : "not_connected",
       updatedAt: row.updated_at ?? null,
     };
@@ -191,10 +198,12 @@ export async function upsertWearableConnection(input: {
   userId: string;
   deviceName: string;
   partnerApp?: string | null;
+  syncMethod?: string | null;
   status: WearableConnectionStatus;
 }): Promise<WearableConnectionRecord> {
   const cleanName = input.deviceName.trim().slice(0, 60);
   const partner = resolveWearablePartnerApp(cleanName, input.partnerApp);
+  const syncMethod = resolveWearableSyncMethod(cleanName, partner.name, input.syncMethod);
   const status: WearableConnectionStatus = input.status === "connected" ? "connected" : "not_connected";
 
   const rows = await withWearableConnectionsSchemaHeal(
@@ -202,6 +211,7 @@ export async function upsertWearableConnection(input: {
         user_id,
         device_name,
         partner_app,
+        sync_method,
         status,
         updated_at
       )
@@ -209,14 +219,16 @@ export async function upsertWearableConnection(input: {
         ${input.userId},
         ${cleanName},
         ${partner.name},
+        ${syncMethod},
         ${status},
         NOW()
       )
       ON CONFLICT (user_id, device_name) DO UPDATE SET
         partner_app = EXCLUDED.partner_app,
+        sync_method = EXCLUDED.sync_method,
         status = EXCLUDED.status,
         updated_at = NOW()
-      RETURNING device_name, partner_app, status, updated_at::text AS updated_at`,
+      RETURNING device_name, partner_app, sync_method, status, updated_at::text AS updated_at`,
   ) as WearableConnectionRow[];
 
   const saved = rows[0];
@@ -224,6 +236,7 @@ export async function upsertWearableConnection(input: {
     deviceName: saved?.device_name ?? cleanName,
     partnerApp: partner.name,
     partnerUrl: partner.connectUrl,
+    syncMethod: resolveWearableSyncMethod(cleanName, partner.name, saved?.sync_method ?? syncMethod),
     status: saved?.status === "connected" ? "connected" : status,
     updatedAt: saved?.updated_at ?? new Date().toISOString(),
   };

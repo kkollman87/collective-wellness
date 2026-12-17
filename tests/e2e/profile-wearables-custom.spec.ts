@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("partner app wearable connections, separated Profile questionnaire sections, and custom Fitness/Habit options sync two-way", async ({
+test("unlisted wearables, sync methods, direct pairing in Onboarding & Profile, separated Profile sections, and custom Fitness/Habit options sync two-way", async ({
   page,
 }) => {
   await page.clock.install({ time: new Date("2026-12-16T15:00:00.000Z") });
@@ -35,46 +35,58 @@ test("partner app wearable connections, separated Profile questionnaire sections
     deviceName: string;
     partnerApp: string;
     partnerUrl: string;
+    syncMethod: string;
     status: "connected" | "not_connected";
     updatedAt: string | null;
   };
   const wearableStatusMap = new Map<string, StoredConn>();
 
-  const PARTNER_URLS: Record<string, string> = {
-    "Garmin Connect": "https://connect.garmin.com/modern/",
-    "Apple Health": "https://www.apple.com/ios/health/",
-    Fitbit: "https://www.fitbit.com/settings/applications",
-    Oura: "https://cloud.ouraring.com/",
-    WHOOP: "https://app.whoop.com/",
-    "Samsung Health": "https://www.samsung.com/us/apps/samsung-health/",
-    "Polar Flow": "https://flow.polar.com/",
-    Withings: "https://account.withings.com/",
-    Renpho: "https://renpho.com/pages/renpho-health-app",
-    "Google Fit / Health Connect": "https://health.google/health-connect-android/",
-    Strava: "https://www.strava.com/settings/apps",
+  const PARTNER_DEFAULTS: Record<string, { url: string; syncMethod: string }> = {
+    "Garmin Connect": { url: "https://connect.garmin.com/modern/", syncMethod: "OAuth/API" },
+    "Apple Health": { url: "https://www.apple.com/ios/health/", syncMethod: "Health Connect/Apple Health bridge" },
+    Fitbit: { url: "https://www.fitbit.com/settings/applications", syncMethod: "OAuth/API" },
+    Oura: { url: "https://cloud.ouraring.com/", syncMethod: "OAuth/API" },
+    WHOOP: { url: "https://app.whoop.com/", syncMethod: "OAuth/API" },
+    "Samsung Health": { url: "https://www.samsung.com/us/apps/samsung-health/", syncMethod: "Health Connect/Apple Health bridge" },
+    "Polar Flow": { url: "https://flow.polar.com/", syncMethod: "OAuth/API" },
+    Withings: { url: "https://account.withings.com/", syncMethod: "OAuth/API" },
+    Renpho: { url: "https://renpho.com/pages/renpho-health-app", syncMethod: "Health Connect/Apple Health bridge" },
+    "Google Fit / Health Connect": { url: "https://health.google/health-connect-android/", syncMethod: "Health Connect/Apple Health bridge" },
+    Strava: { url: "https://www.strava.com/settings/apps", syncMethod: "OAuth/API" },
+    "Zepp (Amazfit)": { url: "https://www.zepp.com/", syncMethod: "Health Connect/Apple Health bridge" },
+    COROS: { url: "https://training.coros.com/", syncMethod: "OAuth/API" },
+    Suunto: { url: "https://www.suunto.com/suunto-app/", syncMethod: "OAuth/API" },
+    Ultrahuman: { url: "https://www.ultrahuman.com/", syncMethod: "Webhook" },
+    "Other / Niche Companion": { url: "https://health.google/health-connect-android/", syncMethod: "Manual" },
   };
 
   function resolvePartner(deviceName: string, explicit?: string): string {
-    if (explicit && PARTNER_URLS[explicit]) return explicit;
+    if (explicit && PARTNER_DEFAULTS[explicit]) return explicit;
     const lower = deviceName.toLowerCase();
     if (lower.includes("oura")) return "Oura";
     if (lower.includes("garmin")) return "Garmin Connect";
-    if (lower.includes("coros") || lower.includes("strava")) return "Strava";
+    if (lower.includes("amazfit") || lower.includes("zepp")) return "Zepp (Amazfit)";
+    if (lower.includes("coros")) return "COROS";
+    if (lower.includes("suunto")) return "Suunto";
+    if (lower.includes("ultrahuman")) return "Ultrahuman";
     if (lower.includes("renpho")) return "Renpho";
     return "Google Fit / Health Connect";
   }
 
   function buildMergedConnections(): StoredConn[] {
     const hardware = (serverProfile.hardware as string[]) ?? [];
-    const customWearables = (serverProfile.customWearables as Array<{ name: string; partnerApp: string }>) ?? [];
+    const customWearables =
+      (serverProfile.customWearables as Array<{ name: string; partnerApp: string; syncMethod?: string }>) ?? [];
     const list: StoredConn[] = [];
     for (const dev of hardware) {
       const existing = wearableStatusMap.get(dev.toLowerCase());
       const partnerApp = existing?.partnerApp ?? resolvePartner(dev);
+      const defaults = PARTNER_DEFAULTS[partnerApp] ?? PARTNER_DEFAULTS["Google Fit / Health Connect"];
       list.push({
         deviceName: dev,
         partnerApp,
-        partnerUrl: PARTNER_URLS[partnerApp] ?? PARTNER_URLS["Google Fit / Health Connect"],
+        partnerUrl: defaults.url,
+        syncMethod: existing?.syncMethod ?? defaults.syncMethod,
         status: existing?.status ?? "not_connected",
         updatedAt: existing?.updatedAt ?? null,
       });
@@ -82,10 +94,12 @@ test("partner app wearable connections, separated Profile questionnaire sections
     for (const cw of customWearables) {
       const existing = wearableStatusMap.get(cw.name.toLowerCase());
       const partnerApp = existing?.partnerApp ?? resolvePartner(cw.name, cw.partnerApp);
+      const defaults = PARTNER_DEFAULTS[partnerApp] ?? PARTNER_DEFAULTS["Google Fit / Health Connect"];
       list.push({
         deviceName: cw.name,
         partnerApp,
-        partnerUrl: PARTNER_URLS[partnerApp] ?? PARTNER_URLS["Google Fit / Health Connect"],
+        partnerUrl: defaults.url,
+        syncMethod: existing?.syncMethod ?? cw.syncMethod ?? defaults.syncMethod,
         status: existing?.status ?? "not_connected",
         updatedAt: existing?.updatedAt ?? null,
       });
@@ -139,6 +153,7 @@ test("partner app wearable connections, separated Profile questionnaire sections
         json: {
           authenticated: true,
           connections: buildMergedConnections(),
+          storedConnections: [...wearableStatusMap.values()],
         },
       });
       return;
@@ -146,13 +161,16 @@ test("partner app wearable connections, separated Profile questionnaire sections
     const body = route.request().postDataJSON() as {
       deviceName: string;
       partnerApp?: string;
+      syncMethod?: string;
       status: "connected" | "not_connected";
     };
     const partnerApp = resolvePartner(body.deviceName, body.partnerApp);
+    const defaults = PARTNER_DEFAULTS[partnerApp] ?? PARTNER_DEFAULTS["Google Fit / Health Connect"];
     const saved: StoredConn = {
       deviceName: body.deviceName,
       partnerApp,
-      partnerUrl: PARTNER_URLS[partnerApp] ?? PARTNER_URLS["Google Fit / Health Connect"],
+      partnerUrl: defaults.url,
+      syncMethod: body.syncMethod ?? defaults.syncMethod,
       status: body.status,
       updatedAt: "2026-12-16T15:05:00.000Z",
     };
@@ -162,6 +180,7 @@ test("partner app wearable connections, separated Profile questionnaire sections
         ok: true,
         connection: saved,
         connections: buildMergedConnections(),
+        storedConnections: [...wearableStatusMap.values()],
       },
     });
   });
@@ -214,7 +233,7 @@ test("partner app wearable connections, separated Profile questionnaire sections
     await route.fulfill({ json: { ok: true } });
   });
 
-  // 1. Onboarding: add custom Fitness equipment, custom Focus area, custom Habit, preset + custom Wearables.
+  // 1. Onboarding: add custom Fitness equipment, custom Focus area, custom Habit, preset + unlisted Wearables with sync methods.
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/onboarding");
 
@@ -234,18 +253,42 @@ test("partner app wearable connections, separated Profile questionnaire sections
   await hardwareGroup.getByRole("checkbox", { name: "Oura Ring", exact: true }).check();
   await hardwareGroup.getByRole("checkbox", { name: "Garmin Connect", exact: true }).check();
 
-  await page.getByTestId("add-custom-wearable-input").fill("Coros Pace 3");
-  await expect(page.getByTestId("add-custom-wearable-partner")).toHaveValue("Strava");
+  // Add unlisted Amazfit via quick-fill suggestion -> auto-resolves Zepp (Amazfit) + Health Connect/Apple Health bridge.
+  await page.getByTestId("suggest-wearable-amazfit-balance").click();
+  await expect(page.getByTestId("add-custom-wearable-partner")).toHaveValue("Zepp (Amazfit)");
+  await expect(page.getByTestId("add-custom-wearable-sync-method")).toHaveValue("Health Connect/Apple Health bridge");
   await page.getByTestId("add-custom-wearable-btn").click();
-  await expect(page.getByTestId("onboarding-custom-wearable-chip")).toContainText("Coros Pace 3");
 
+  // Add unlisted Ultrahuman Ring AIR via typing -> auto-resolves Ultrahuman + Webhook.
+  await page.getByTestId("add-custom-wearable-input").fill("Ultrahuman Ring AIR");
+  await expect(page.getByTestId("add-custom-wearable-partner")).toHaveValue("Ultrahuman");
+  await expect(page.getByTestId("add-custom-wearable-sync-method")).toHaveValue("Webhook");
+  await page.getByTestId("add-custom-wearable-btn").click();
+
+  // Add unlisted Coros Pace 3 -> auto-resolves COROS + OAuth/API.
+  await page.getByTestId("add-custom-wearable-input").fill("Coros Pace 3");
+  await expect(page.getByTestId("add-custom-wearable-partner")).toHaveValue("COROS");
+  await expect(page.getByTestId("add-custom-wearable-sync-method")).toHaveValue("OAuth/API");
+  await page.getByTestId("add-custom-wearable-btn").click();
+
+  // Initiate direct pairing right from the Onboarding Hardware Sync pairing list for Ultrahuman Ring AIR!
+  await expect(page.getByTestId("onboarding-wearable-pairing-list")).toBeVisible();
+  await expect(page.getByTestId("onboarding-wearable-status-ultrahuman-ring-air")).toHaveText("Not Connected");
+  await Promise.all([
+    page.waitForResponse((res) => res.url().endsWith("/api/wearables") && res.request().method() === "POST"),
+    page.getByTestId("onboarding-wearable-connect-ultrahuman-ring-air").click(),
+  ]);
+  await expect(page.getByTestId("onboarding-wearable-status-ultrahuman-ring-air")).toHaveText("Connected");
+  await expect(page.getByTestId("onboarding-wearable-method-ultrahuman-ring-air")).toHaveText("Webhook");
+
+  // Save questionnaire plan.
   await Promise.all([
     page.waitForResponse((res) => res.url().includes("/api/settings") && res.request().method() === "PATCH"),
     page.getByTestId("onboarding-save-button").click(),
   ]);
   await expect(page.getByRole("status")).toHaveText("Your plan is saved.");
 
-  // 2. User Profile: verify 4 separated sections, per-section Edit links, partner apps, and active wearable connection persistence.
+  // 2. User Profile: verify 4 separated sections, per-section Edit links, partner apps, sync methods, and live Connected status from onboarding!
   await page.goto("/profile");
   await expect(page.getByTestId("profile-section-fitness")).toBeVisible();
   await expect(page.getByTestId("profile-section-nutrition")).toBeVisible();
@@ -263,18 +306,31 @@ test("partner app wearable connections, separated Profile questionnaire sections
 
   await expect(page.getByTestId("profile-wearable-partner-oura-ring")).toContainText("Partner app: Oura");
   await expect(page.getByTestId("profile-wearable-partner-garmin-connect")).toContainText("Partner app: Garmin Connect");
-  await expect(page.getByTestId("profile-wearable-partner-coros-pace-3")).toContainText("Partner app: Strava");
+  await expect(page.getByTestId("profile-wearable-partner-amazfit-balance")).toContainText("Partner app: Zepp (Amazfit)");
+  await expect(page.getByTestId("profile-wearable-partner-coros-pace-3")).toContainText("Partner app: COROS");
+  await expect(page.getByTestId("profile-wearable-partner-ultrahuman-ring-air")).toContainText("Partner app: Ultrahuman");
+  await expect(page.getByTestId("profile-wearable-method-ultrahuman-ring-air")).toHaveText("Webhook");
+  // Already Connected from direct pairing in Onboarding!
+  await expect(page.getByTestId("profile-wearable-status-ultrahuman-ring-air")).toHaveText("Connected");
   await expect(page.getByTestId("profile-wearable-status-oura-ring")).toHaveText("Not Connected");
 
-  // Click active connection button for Oura Ring -> updates Postgres & persists across reload.
+  // Connect Oura Ring from Profile & switch Amazfit Balance sync method to Manual -> persists across reload.
   await Promise.all([
     page.waitForResponse((res) => res.url().endsWith("/api/wearables") && res.request().method() === "POST"),
     page.getByTestId("profile-wearable-connect-oura-ring").click(),
   ]);
   await expect(page.getByTestId("profile-wearable-status-oura-ring")).toHaveText("Connected");
 
+  await Promise.all([
+    page.waitForResponse((res) => res.url().endsWith("/api/wearables") && res.request().method() === "POST"),
+    page.getByTestId("profile-wearable-method-select-amazfit-balance").selectOption("Manual"),
+  ]);
+  await expect(page.getByTestId("profile-wearable-method-amazfit-balance")).toHaveText("Manual");
+
   await page.reload();
   await expect(page.getByTestId("profile-wearable-status-oura-ring")).toHaveText("Connected");
+  await expect(page.getByTestId("profile-wearable-status-ultrahuman-ring-air")).toHaveText("Connected");
+  await expect(page.getByTestId("profile-wearable-method-amazfit-balance")).toHaveText("Manual");
   await expect(page.getByTestId("profile-wearable-status-coros-pace-3")).toHaveText("Not Connected");
 
   // 3. Fitness two-way sync: see custom options from questionnaire, add a new custom focus in /fitness, confirm sync back.
@@ -304,12 +360,14 @@ test("partner app wearable connections, separated Profile questionnaire sections
   await expect(page.getByTestId("today-custom-habit-custom-cold-plunge")).toContainText("Cold plunge");
   await expect(page.getByTestId("today-custom-habit-custom-read-20-pages")).toContainText("Read 20 pages");
 
-  // 5. Confirm synced custom fitness & habit additions appear on /profile without horizontal overflow at 375px.
+  // 5. Confirm synced custom additions + mobile layout (zero horizontal overflow at 375px) on /profile & /onboarding.
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/profile");
   await expect(page.getByTestId("profile-section-fitness")).toContainText("Rotator Cuff");
   await expect(page.getByTestId("profile-custom-habit-custom-read-20-pages")).toHaveText("Read 20 pages");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(1);
+  await page.goto("/onboarding");
+  await expect(page.getByTestId("onboarding-wearable-status-oura-ring")).toHaveText("Connected");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 });

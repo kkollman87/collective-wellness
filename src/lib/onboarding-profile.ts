@@ -1,4 +1,9 @@
-import { resolveWearablePartnerApp, type PartnerAppName } from "./wearable-partners";
+import {
+  resolveWearablePartnerApp,
+  resolveWearableSyncMethod,
+  type PartnerAppName,
+  type WearableSyncMethod,
+} from "./wearable-partners";
 
 export const ONBOARDING_PROFILE_KEY = "collective-wellness:onboarding-profile";
 export const FASTING_WINDOWS = ["Standard", "12:12", "14:10", "16:8", "18:6", "20:4", "OMAD", "Custom"] as const;
@@ -122,6 +127,13 @@ export type CustomHabitItem = {
 export type CustomWearableItem = {
   name: string;
   partnerApp: PartnerAppName;
+  syncMethod: WearableSyncMethod;
+};
+
+export type CustomWearableInput = {
+  name: string;
+  partnerApp?: PartnerAppName | string;
+  syncMethod?: WearableSyncMethod | string;
 };
 
 export type OnboardingProfile = {
@@ -141,10 +153,11 @@ export type OnboardingProfile = {
   customHabits: CustomHabitItem[];
 };
 
-export type OnboardingProfileInput = Partial<Omit<OnboardingProfile, "habitBaselines" | "dietPlan" | "fitnessGoals">> & {
+export type OnboardingProfileInput = Partial<Omit<OnboardingProfile, "habitBaselines" | "dietPlan" | "fitnessGoals" | "customWearables">> & {
   fitnessGoals?: Partial<FitnessGoalConfig> | null;
   dietPlan?: Partial<DietPlanConfig> | null;
   habitBaselines?: Partial<HabitBaselines> | null;
+  customWearables?: Array<CustomWearableInput | string> | null;
   meditationAlarm?: string;
   careerModule?: boolean;
   timezone?: string;
@@ -461,19 +474,22 @@ export function normalizeCustomWearables(value: unknown): CustomWearableItem[] {
   for (const raw of value) {
     let name = "";
     let explicitPartner: string | null = null;
+    let explicitSyncMethod: string | null = null;
     if (typeof raw === "string") {
       name = raw.trim().replace(/\s+/g, " ").slice(0, 52);
     } else if (raw && typeof raw === "object" && !Array.isArray(raw)) {
       const obj = raw as Record<string, unknown>;
       name = typeof obj.name === "string" ? obj.name.trim().replace(/\s+/g, " ").slice(0, 52) : "";
       explicitPartner = typeof obj.partnerApp === "string" ? obj.partnerApp : null;
+      explicitSyncMethod = typeof obj.syncMethod === "string" ? obj.syncMethod : null;
     }
     if (!name) continue;
     const lower = name.toLowerCase();
     if (seen.has(lower)) continue;
     seen.add(lower);
     const partner = resolveWearablePartnerApp(name, explicitPartner);
-    out.push({ name, partnerApp: partner.name });
+    const syncMethod = resolveWearableSyncMethod(name, partner.name, explicitSyncMethod);
+    out.push({ name, partnerApp: partner.name, syncMethod });
     if (out.length >= 12) break;
   }
   return out;

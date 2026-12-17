@@ -11,7 +11,9 @@ import { normalizeOnboardingProfile } from "../../../lib/onboarding-profile";
 import { SESSION_COOKIE, verifySessionToken } from "../../../lib/session";
 import {
   mergeWearablesWithConnections,
+  normalizeWearableSyncMethod,
   PARTNER_APPS,
+  WEARABLE_SYNC_METHODS,
   type WearableConnectionStatus,
 } from "../../../lib/wearable-partners";
 import { aggregateDailyBiometricSnapshots, WEARABLE_PROVIDERS } from "../../../lib/wearables";
@@ -48,6 +50,7 @@ export async function GET() {
           hmacAlgorithm: "HMAC-SHA256",
           providers: WEARABLE_PROVIDERS,
           partnerApps: PARTNER_APPS,
+          syncMethods: WEARABLE_SYNC_METHODS,
           connections: [],
         },
         { headers: NO_STORE_HEADERS },
@@ -73,7 +76,9 @@ export async function GET() {
         hmacAlgorithm: "HMAC-SHA256",
         providers: WEARABLE_PROVIDERS,
         partnerApps: PARTNER_APPS,
+        syncMethods: WEARABLE_SYNC_METHODS,
         connections,
+        storedConnections,
         dailySummary,
         syncedCount: snapshots.length,
       },
@@ -108,8 +113,13 @@ async function updateWearableConnection(request: Request) {
     const rawStatus = typeof parsed.body.status === "string" ? parsed.body.status.trim().toLowerCase() : "";
     const rawAction = typeof parsed.body.action === "string" ? parsed.body.action.trim().toLowerCase() : "";
     let status: WearableConnectionStatus | null = null;
-    if (rawStatus === "connected" || rawAction === "connect") status = "connected";
-    else if (rawStatus === "not_connected" || rawStatus === "disconnected" || rawAction === "disconnect") {
+    if (rawStatus === "connected" || rawAction === "connect" || rawAction === "pair") status = "connected";
+    else if (
+      rawStatus === "not_connected" ||
+      rawStatus === "disconnected" ||
+      rawAction === "disconnect" ||
+      rawAction === "unpair"
+    ) {
       status = "not_connected";
     }
     if (!status) {
@@ -120,10 +130,23 @@ async function updateWearableConnection(request: Request) {
     }
 
     const partnerApp = typeof parsed.body.partnerApp === "string" ? parsed.body.partnerApp : null;
+    let syncMethod: string | null = null;
+    if (parsed.body.syncMethod !== undefined && parsed.body.syncMethod !== null) {
+      const normalizedSync = normalizeWearableSyncMethod(parsed.body.syncMethod);
+      if (!normalizedSync) {
+        return Response.json(
+          { error: "syncMethod must be one of: OAuth/API, Health Connect/Apple Health bridge, Webhook, or Manual." },
+          { status: 400, headers: NO_STORE_HEADERS },
+        );
+      }
+      syncMethod = normalizedSync;
+    }
+
     const connection = await upsertWearableConnection({
       userId,
       deviceName,
       partnerApp,
+      syncMethod,
       status,
     });
 
@@ -142,6 +165,7 @@ async function updateWearableConnection(request: Request) {
         ok: true,
         connection,
         connections,
+        storedConnections,
       },
       { headers: NO_STORE_HEADERS },
     );

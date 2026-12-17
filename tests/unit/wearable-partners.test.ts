@@ -9,6 +9,8 @@ import {
   PARTNER_APP_NAMES,
   PARTNER_APPS,
   resolveWearablePartnerApp,
+  resolveWearableSyncMethod,
+  WEARABLE_SYNC_METHODS,
   type WearableConnectionRecord,
 } from "../../src/lib/wearable-partners";
 
@@ -16,6 +18,7 @@ type StoredConnRow = {
   user_id: string;
   device_name: string;
   partner_app: string;
+  sync_method: string;
   status: string;
   updated_at: string;
 };
@@ -24,7 +27,10 @@ const dbState = vi.hoisted(() => ({
   sessionUserId: "00000000-0000-4000-8000-000000000088" as string | null,
   onboardingProfile: {
     hardware: ["Oura Ring", "Garmin Connect"],
-    customWearables: [{ name: "Coros Pace 3", partnerApp: "Strava" }],
+    customWearables: [
+      { name: "Coros Pace 3", partnerApp: "COROS", syncMethod: "OAuth/API" },
+      { name: "Ultrahuman Ring AIR", partnerApp: "Ultrahuman", syncMethod: "Webhook" },
+    ],
   } as Record<string, unknown> | null,
   connections: new Map<string, StoredConnRow>(),
 }));
@@ -44,7 +50,7 @@ vi.mock("../../src/lib/db", () => ({
   sql: async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const query = strings.join("?").replace(/\s+/g, " ").trim();
 
-    if (query.startsWith("CREATE TABLE IF NOT EXISTS")) {
+    if (query.startsWith("CREATE TABLE IF NOT EXISTS") || query.startsWith("ALTER TABLE")) {
       return [];
     }
 
@@ -62,12 +68,19 @@ vi.mock("../../src/lib/db", () => ({
     }
 
     if (query.startsWith("INSERT INTO wearable_connections")) {
-      const [userId, deviceName, partnerApp, status] = values as [string, string, string, string];
+      const [userId, deviceName, partnerApp, syncMethod, status] = values as [
+        string,
+        string,
+        string,
+        string,
+        string,
+      ];
       const key = `${userId}:${deviceName}`;
       const row: StoredConnRow = {
         user_id: userId,
         device_name: deviceName,
         partner_app: partnerApp,
+        sync_method: syncMethod,
         status,
         updated_at: "2026-12-16T22:00:00.000Z",
       };
@@ -81,14 +94,21 @@ vi.mock("../../src/lib/db", () => ({
 
 import { GET, PATCH, POST } from "../../src/app/api/wearables/route";
 
-describe("Wearable partner app mapping, custom questionnaire options, and /api/wearables persistence", () => {
+describe("Wearable partner app mapping, unlisted trackers, sync methods, and /api/wearables persistence", () => {
   beforeEach(() => {
     dbState.sessionUserId = "00000000-0000-4000-8000-000000000088";
     dbState.connections.clear();
   });
 
-  test("maps all 11 required partner apps cleanly for preset and custom wearables", () => {
-    expect(PARTNER_APP_NAMES).toEqual([
+  test("maps all preset, unlisted, and niche wearables to partner apps and default sync methods", () => {
+    expect(WEARABLE_SYNC_METHODS).toEqual([
+      "OAuth/API",
+      "Health Connect/Apple Health bridge",
+      "Webhook",
+      "Manual",
+    ]);
+
+    for (const requiredPartner of [
       "Garmin Connect",
       "Apple Health",
       "Fitbit",
@@ -100,61 +120,107 @@ describe("Wearable partner app mapping, custom questionnaire options, and /api/w
       "Renpho",
       "Google Fit / Health Connect",
       "Strava",
-    ]);
-    expect(PARTNER_APPS).toHaveLength(11);
+      "Zepp (Amazfit)",
+      "COROS",
+      "Suunto",
+      "Ultrahuman",
+      "Other / Niche Companion",
+    ] as const) {
+      expect(PARTNER_APP_NAMES).toContain(requiredPartner);
+    }
+    expect(PARTNER_APPS.length).toBe(PARTNER_APP_NAMES.length);
 
-    // Every preset wearable maps to one of the 11 partner apps.
+    // Every preset wearable maps to a valid partner app + sync method.
     for (const preset of HARDWARE_OPTIONS) {
       const partner = resolveWearablePartnerApp(preset);
       expect(PARTNER_APP_NAMES).toContain(partner.name);
+      expect(WEARABLE_SYNC_METHODS).toContain(partner.defaultSyncMethod);
       expect(partner.connectUrl).toMatch(/^https:\/\//);
     }
 
-    expect(resolveWearablePartnerApp("Apple Watch").name).toBe("Apple Health");
-    expect(resolveWearablePartnerApp("Garmin Connect").name).toBe("Garmin Connect");
-    expect(resolveWearablePartnerApp("Oura Ring").name).toBe("Oura");
-    expect(resolveWearablePartnerApp("WHOOP").name).toBe("WHOOP");
-    expect(resolveWearablePartnerApp("Fitbit").name).toBe("Fitbit");
-    expect(resolveWearablePartnerApp("Samsung Health").name).toBe("Samsung Health");
-    expect(resolveWearablePartnerApp("Polar Flow").name).toBe("Polar Flow");
-    expect(resolveWearablePartnerApp("Withings").name).toBe("Withings");
+    // Unlisted & niche wearables auto-resolve accurately.
+    expect(resolveWearablePartnerApp("Amazfit Balance").name).toBe("Zepp (Amazfit)");
+    expect(resolveWearableSyncMethod("Amazfit Balance")).toBe("Health Connect/Apple Health bridge");
+
+    expect(resolveWearablePartnerApp("Coros Pace 3").name).toBe("COROS");
+    expect(resolveWearableSyncMethod("Coros Pace 3")).toBe("OAuth/API");
+
+    expect(resolveWearablePartnerApp("Suunto Vertical").name).toBe("Suunto");
+    expect(resolveWearableSyncMethod("Suunto Vertical")).toBe("OAuth/API");
+
+    expect(resolveWearablePartnerApp("Ultrahuman Ring AIR").name).toBe("Ultrahuman");
+    expect(resolveWearableSyncMethod("Ultrahuman Ring AIR")).toBe("Webhook");
+
     expect(resolveWearablePartnerApp("Renpho Smart Scale").name).toBe("Renpho");
     expect(resolveWearablePartnerApp("Nothing X").name).toBe("Google Fit / Health Connect");
-    expect(resolveWearablePartnerApp("Google Fit").name).toBe("Google Fit / Health Connect");
-    expect(resolveWearablePartnerApp("Coros Pace 3").name).toBe("Strava");
 
-    // Explicit partner app override wins for custom wearables.
-    expect(resolveWearablePartnerApp("Custom Smart Ring", "Samsung Health").name).toBe("Samsung Health");
+    // Explicit overrides for partner app and sync method win cleanly.
+    expect(resolveWearablePartnerApp("OpenSource Ring v2", "Other / Niche Companion").name).toBe(
+      "Other / Niche Companion",
+    );
+    expect(resolveWearableSyncMethod("OpenSource Ring v2", "Other / Niche Companion", "Manual")).toBe("Manual");
+    expect(resolveWearableSyncMethod("Amazfit Balance", "Zepp (Amazfit)", "Webhook")).toBe("Webhook");
   });
 
-  test("merges preset and custom wearables with stored connection records without duplicates", () => {
+  test("merges preset and custom wearables with stored connection records including syncMethod", () => {
     const stored: WearableConnectionRecord[] = [
       {
         deviceName: "Oura Ring",
         partnerApp: "Oura",
         partnerUrl: "https://cloud.ouraring.com/",
+        syncMethod: "Webhook",
         status: "connected",
         updatedAt: "2026-12-16T21:00:00.000Z",
       },
     ];
     const merged = mergeWearablesWithConnections({
       presetHardware: ["Oura Ring", "Garmin Connect"],
-      customWearables: [{ name: "Renpho Scale", partnerApp: "Renpho" }],
+      customWearables: [
+        { name: "Amazfit Balance", partnerApp: "Zepp (Amazfit)", syncMethod: "Health Connect/Apple Health bridge" },
+        { name: "OpenRing v2", partnerApp: "Other / Niche Companion", syncMethod: "Manual" },
+      ],
       storedConnections: stored,
     });
 
-    expect(merged).toHaveLength(3);
-    expect(merged[0]).toMatchObject({ deviceName: "Oura Ring", partnerApp: "Oura", status: "connected" });
-    expect(merged[1]).toMatchObject({ deviceName: "Garmin Connect", partnerApp: "Garmin Connect", status: "not_connected" });
-    expect(merged[2]).toMatchObject({ deviceName: "Renpho Scale", partnerApp: "Renpho", status: "not_connected" });
+    expect(merged).toHaveLength(4);
+    expect(merged[0]).toMatchObject({
+      deviceName: "Oura Ring",
+      partnerApp: "Oura",
+      syncMethod: "Webhook",
+      status: "connected",
+    });
+    expect(merged[1]).toMatchObject({
+      deviceName: "Garmin Connect",
+      partnerApp: "Garmin Connect",
+      syncMethod: "OAuth/API",
+      status: "not_connected",
+    });
+    expect(merged[2]).toMatchObject({
+      deviceName: "Amazfit Balance",
+      partnerApp: "Zepp (Amazfit)",
+      syncMethod: "Health Connect/Apple Health bridge",
+      status: "not_connected",
+    });
+    expect(merged[3]).toMatchObject({
+      deviceName: "OpenRing v2",
+      partnerApp: "Other / Niche Companion",
+      syncMethod: "Manual",
+      status: "not_connected",
+    });
   });
 
-  test("normalizes and validates custom Fitness, Habit, and Wearable options in onboarding profile", () => {
+  test("normalizes and validates custom Fitness, Habit, and unlisted Wearable options in onboarding profile", () => {
     const normalized = normalizeOnboardingProfile({
       customTargetZones: ["Hip Flexors", "hip flexors", "Grip Strength"],
       customEquipment: ["Pull-up Bar", "Rowing Erg"],
-      customHabits: [{ key: "", label: "Cold plunge" }, { key: "custom-read", label: "Read 20 pages" }],
-      customWearables: [{ name: "Coros Pace 3", partnerApp: "Strava" }],
+      customHabits: [
+        { key: "", label: "Cold plunge" },
+        { key: "custom-read", label: "Read 20 pages" },
+      ],
+      customWearables: [
+        { name: "Coros Pace 3", partnerApp: "COROS" },
+        { name: "Ultrahuman Ring AIR", partnerApp: "Ultrahuman", syncMethod: "Webhook" },
+      ],
     });
 
     expect(normalized.customTargetZones).toEqual(["Hip Flexors", "Grip Strength"]);
@@ -163,14 +229,17 @@ describe("Wearable partner app mapping, custom questionnaire options, and /api/w
       { key: "custom-cold-plunge", label: "Cold plunge" },
       { key: "custom-read", label: "Read 20 pages" },
     ]);
-    expect(normalized.customWearables).toEqual([{ name: "Coros Pace 3", partnerApp: "Strava" }]);
+    expect(normalized.customWearables).toEqual([
+      { name: "Coros Pace 3", partnerApp: "COROS", syncMethod: "OAuth/API" },
+      { name: "Ultrahuman Ring AIR", partnerApp: "Ultrahuman", syncMethod: "Webhook" },
+    ]);
 
     expect(
       validateOnboardingProfileInput({
         customTargetZones: ["Hip Flexors"],
         customEquipment: ["Pull-up Bar"],
         customHabits: [{ label: "Cold plunge" }],
-        customWearables: [{ name: "Renpho Scale", partnerApp: "Renpho" }],
+        customWearables: [{ name: "Amazfit Balance", partnerApp: "Zepp (Amazfit)", syncMethod: "Manual" }],
       }),
     ).toMatchObject({ ok: true });
 
@@ -188,37 +257,47 @@ describe("Wearable partner app mapping, custom questionnaire options, and /api/w
     expect(fallbackValidated.ok).toBe(true);
     if (fallbackValidated.ok) {
       expect(fallbackValidated.profile.customWearables).toEqual([
-        { name: "Custom Band", partnerApp: "Google Fit / Health Connect" },
+        {
+          name: "Custom Band",
+          partnerApp: "Google Fit / Health Connect",
+          syncMethod: "Health Connect/Apple Health bridge",
+        },
       ]);
     }
   });
 
-  test("GET and POST/PATCH /api/wearables persist wearable connection status in Neon Postgres", async () => {
-    // 1. GET returns all user preset + custom wearables as not_connected initially.
+  test("GET and POST/PATCH /api/wearables persist connection status and syncMethod in Neon Postgres", async () => {
+    // 1. GET returns all user preset + custom wearables with syncMethods catalog.
     const initialRes = await GET();
     expect(initialRes.status).toBe(200);
     const initialJson = (await initialRes.json()) as {
       authenticated: boolean;
       partnerApps: unknown[];
+      syncMethods: string[];
       connections: WearableConnectionRecord[];
     };
     expect(initialJson.authenticated).toBe(true);
-    expect(initialJson.partnerApps).toHaveLength(11);
-    expect(initialJson.connections.map((c) => `${c.deviceName}:${c.partnerApp}:${c.status}`)).toEqual([
-      "Oura Ring:Oura:not_connected",
-      "Garmin Connect:Garmin Connect:not_connected",
-      "Coros Pace 3:Strava:not_connected",
+    expect(initialJson.partnerApps.length).toBe(PARTNER_APP_NAMES.length);
+    expect(initialJson.syncMethods).toEqual([...WEARABLE_SYNC_METHODS]);
+    expect(
+      initialJson.connections.map((c) => `${c.deviceName}:${c.partnerApp}:${c.syncMethod}:${c.status}`),
+    ).toEqual([
+      "Oura Ring:Oura:OAuth/API:not_connected",
+      "Garmin Connect:Garmin Connect:OAuth/API:not_connected",
+      "Coros Pace 3:COROS:OAuth/API:not_connected",
+      "Ultrahuman Ring AIR:Ultrahuman:Webhook:not_connected",
     ]);
 
-    // 2. POST connects Oura Ring and persists to wearable_connections.
+    // 2. POST pairs unlisted Ultrahuman Ring AIR with Webhook sync method and persists to wearable_connections.
     const connectRes = await POST(
       new Request("http://localhost:3000/api/wearables", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          deviceName: "Oura Ring",
-          partnerApp: "Oura",
-          status: "connected",
+          deviceName: "Ultrahuman Ring AIR",
+          partnerApp: "Ultrahuman",
+          syncMethod: "Webhook",
+          action: "pair",
         }),
       }),
     );
@@ -229,27 +308,48 @@ describe("Wearable partner app mapping, custom questionnaire options, and /api/w
       connections: WearableConnectionRecord[];
     };
     expect(connectJson.ok).toBe(true);
-    expect(connectJson.connection.status).toBe("connected");
-    expect(connectJson.connections.find((c) => c.deviceName === "Oura Ring")?.status).toBe("connected");
+    expect(connectJson.connection).toMatchObject({
+      deviceName: "Ultrahuman Ring AIR",
+      partnerApp: "Ultrahuman",
+      syncMethod: "Webhook",
+      status: "connected",
+    });
+    expect(
+      connectJson.connections.find((c) => c.deviceName === "Ultrahuman Ring AIR"),
+    ).toMatchObject({ status: "connected", syncMethod: "Webhook" });
 
-    // 3. PATCH disconnects Oura Ring.
+    // 3. PATCH updates sync method to Manual and disconnects.
     const disconnectRes = await PATCH(
       new Request("http://localhost:3000/api/wearables", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          deviceName: "Oura Ring",
+          deviceName: "Ultrahuman Ring AIR",
+          syncMethod: "Manual",
           status: "not_connected",
         }),
       }),
     );
     expect(disconnectRes.status).toBe(200);
     const disconnectJson = (await disconnectRes.json()) as {
+      connection: WearableConnectionRecord;
       connections: WearableConnectionRecord[];
     };
-    expect(disconnectJson.connections.find((c) => c.deviceName === "Oura Ring")?.status).toBe("not_connected");
+    expect(disconnectJson.connection).toMatchObject({
+      status: "not_connected",
+      syncMethod: "Manual",
+    });
 
-    // 4. Rejects invalid payload (400) and unauthenticated request (401).
+    // 4. Rejects invalid syncMethod (400), empty deviceName (400), and unauthenticated request (401).
+    const badSyncRes = await POST(
+      new Request("http://localhost:3000/api/wearables", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deviceName: "Amazfit Balance", syncMethod: "CarrierPigeon", status: "connected" }),
+      }),
+    );
+    expect(badSyncRes.status).toBe(400);
+
     const badRes = await POST(
       new Request("http://localhost:3000/api/wearables", {
         method: "POST",

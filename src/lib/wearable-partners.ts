@@ -1,3 +1,12 @@
+export const WEARABLE_SYNC_METHODS = [
+  "OAuth/API",
+  "Health Connect/Apple Health bridge",
+  "Webhook",
+  "Manual",
+] as const;
+
+export type WearableSyncMethod = (typeof WEARABLE_SYNC_METHODS)[number];
+
 export const PARTNER_APP_NAMES = [
   "Garmin Connect",
   "Apple Health",
@@ -10,6 +19,11 @@ export const PARTNER_APP_NAMES = [
   "Renpho",
   "Google Fit / Health Connect",
   "Strava",
+  "Zepp (Amazfit)",
+  "COROS",
+  "Suunto",
+  "Ultrahuman",
+  "Other / Niche Companion",
 ] as const;
 
 export type PartnerAppName = (typeof PARTNER_APP_NAMES)[number];
@@ -18,80 +32,138 @@ export type PartnerAppInfo = {
   readonly name: PartnerAppName;
   readonly connectUrl: string;
   readonly webhookProviderSlug: string;
+  readonly defaultSyncMethod: WearableSyncMethod;
   readonly description: string;
 };
+
+export const UNLISTED_WEARABLE_SUGGESTIONS = [
+  "Amazfit Balance",
+  "Coros Pace 3",
+  "Suunto Race",
+  "Ultrahuman Ring AIR",
+] as const;
 
 export const PARTNER_APPS: readonly PartnerAppInfo[] = [
   {
     name: "Garmin Connect",
     connectUrl: "https://connect.garmin.com/modern/",
     webhookProviderSlug: "garmin",
+    defaultSyncMethod: "OAuth/API",
     description: "Required for Garmin watches, cycling computers, and Index scales",
   },
   {
     name: "Apple Health",
     connectUrl: "https://www.apple.com/ios/health/",
     webhookProviderSlug: "apple-health",
+    defaultSyncMethod: "Health Connect/Apple Health bridge",
     description: "Required for Apple Watch and iPhone Health data sync",
   },
   {
     name: "Fitbit",
     connectUrl: "https://www.fitbit.com/settings/applications",
     webhookProviderSlug: "fitbit",
+    defaultSyncMethod: "OAuth/API",
     description: "Required for Fitbit Charge, Versa, Sense, and Inspire trackers",
   },
   {
     name: "Oura",
     connectUrl: "https://cloud.ouraring.com/",
     webhookProviderSlug: "oura",
+    defaultSyncMethod: "OAuth/API",
     description: "Required for Oura Ring sleep, readiness, and HRV sync",
   },
   {
     name: "WHOOP",
     connectUrl: "https://app.whoop.com/",
     webhookProviderSlug: "whoop",
+    defaultSyncMethod: "OAuth/API",
     description: "Required for WHOOP strap strain, recovery, and sleep sync",
   },
   {
     name: "Samsung Health",
     connectUrl: "https://www.samsung.com/us/apps/samsung-health/",
     webhookProviderSlug: "samsung-health",
+    defaultSyncMethod: "Health Connect/Apple Health bridge",
     description: "Required for Galaxy Watch, Galaxy Ring, and Samsung Health sync",
   },
   {
     name: "Polar Flow",
     connectUrl: "https://flow.polar.com/",
     webhookProviderSlug: "polar-flow",
+    defaultSyncMethod: "OAuth/API",
     description: "Required for Polar Vantage, Grit X, Ignite, and H10 sensors",
   },
   {
     name: "Withings",
     connectUrl: "https://account.withings.com/",
     webhookProviderSlug: "withings",
+    defaultSyncMethod: "OAuth/API",
     description: "Required for Withings ScanWatch and smart body composition scales",
   },
   {
     name: "Renpho",
     connectUrl: "https://renpho.com/pages/renpho-health-app",
     webhookProviderSlug: "google-fit",
+    defaultSyncMethod: "Health Connect/Apple Health bridge",
     description: "Required for Renpho smart body fat scales and wellness devices",
   },
   {
     name: "Google Fit / Health Connect",
     connectUrl: "https://health.google/health-connect-android/",
     webhookProviderSlug: "google-fit",
+    defaultSyncMethod: "Health Connect/Apple Health bridge",
     description: "Required for Android Health Connect, Pixel Watch, Google Fit, and Nothing X",
   },
   {
     name: "Strava",
     connectUrl: "https://www.strava.com/settings/apps",
     webhookProviderSlug: "strava",
-    description: "Required for Strava GPS activities, Coros, Suunto, and Wahoo exports",
+    defaultSyncMethod: "OAuth/API",
+    description: "Required for Strava GPS activities, Wahoo, Zwift, and cycling exports",
+  },
+  {
+    name: "Zepp (Amazfit)",
+    connectUrl: "https://www.zepp.com/",
+    webhookProviderSlug: "google-fit",
+    defaultSyncMethod: "Health Connect/Apple Health bridge",
+    description: "Required for Amazfit Balance, GTR, GTS, Bip, T-Rex, and Helio Ring",
+  },
+  {
+    name: "COROS",
+    connectUrl: "https://training.coros.com/",
+    webhookProviderSlug: "strava",
+    defaultSyncMethod: "OAuth/API",
+    description: "Required for COROS Pace, Apex, and Vertix endurance watches",
+  },
+  {
+    name: "Suunto",
+    connectUrl: "https://www.suunto.com/suunto-app/",
+    webhookProviderSlug: "strava",
+    defaultSyncMethod: "OAuth/API",
+    description: "Required for Suunto Race, Vertical, and Suunto 9 adventure watches",
+  },
+  {
+    name: "Ultrahuman",
+    connectUrl: "https://www.ultrahuman.com/",
+    webhookProviderSlug: "oura",
+    defaultSyncMethod: "Webhook",
+    description: "Required for Ultrahuman Ring AIR and M1 metabolic biomarkers",
+  },
+  {
+    name: "Other / Niche Companion",
+    connectUrl: "https://health.google/health-connect-android/",
+    webhookProviderSlug: "google-fit",
+    defaultSyncMethod: "Manual",
+    description: "Use for custom, open-source, or niche trackers synced via webhook or manual check-in",
   },
 ] as const;
 
 const PARTNER_BY_NAME = new Map<string, PartnerAppInfo>(
   PARTNER_APPS.map((app) => [app.name.toLowerCase(), app]),
+);
+
+const SYNC_METHOD_BY_LOWER = new Map<string, WearableSyncMethod>(
+  WEARABLE_SYNC_METHODS.map((method) => [method.toLowerCase(), method]),
 );
 
 export type WearableConnectionStatus = "connected" | "not_connected";
@@ -100,12 +172,27 @@ export type WearableConnectionRecord = {
   deviceName: string;
   partnerApp: PartnerAppName;
   partnerUrl: string;
+  syncMethod: WearableSyncMethod;
   status: WearableConnectionStatus;
   updatedAt: string | null;
 };
 
 export const WEARABLE_CONNECTIONS_STORAGE_KEY = "collective-wellness:wearable-connections:v1";
 export const WEARABLE_CONNECTIONS_UPDATED_EVENT = "collective-wellness:wearable-connections-updated";
+
+export function normalizeWearableSyncMethod(value: unknown): WearableSyncMethod | null {
+  if (typeof value !== "string") return null;
+  const key = value.trim().toLowerCase();
+  if (!key) return null;
+  if (SYNC_METHOD_BY_LOWER.has(key)) return SYNC_METHOD_BY_LOWER.get(key) ?? null;
+  if (key === "oauth" || key === "api" || key === "oauth / api") return "OAuth/API";
+  if (key === "bridge" || key.includes("health connect") || key.includes("apple health")) {
+    return "Health Connect/Apple Health bridge";
+  }
+  if (key === "webhook" || key === "webhooks") return "Webhook";
+  if (key === "manual" || key === "csv" || key === "export") return "Manual";
+  return null;
+}
 
 export function getPartnerAppInfo(name: unknown): PartnerAppInfo | null {
   if (typeof name !== "string") return null;
@@ -116,11 +203,18 @@ export function getPartnerAppInfo(name: unknown): PartnerAppInfo | null {
   }
   if (key === "oura ring") return PARTNER_BY_NAME.get("oura") ?? null;
   if (key === "polar") return PARTNER_BY_NAME.get("polar flow") ?? null;
+  if (key === "zepp" || key === "amazfit") return PARTNER_BY_NAME.get("zepp (amazfit)") ?? null;
+  if (key === "coros app" || key === "coros training hub") return PARTNER_BY_NAME.get("coros") ?? null;
+  if (key === "suunto app") return PARTNER_BY_NAME.get("suunto") ?? null;
+  if (key === "ultrahuman app" || key === "ultrahuman ring") return PARTNER_BY_NAME.get("ultrahuman") ?? null;
+  if (key === "other" || key === "manual" || key === "custom") {
+    return PARTNER_BY_NAME.get("other / niche companion") ?? null;
+  }
   return null;
 }
 
 /**
- * Maps every preset wearable and user-added custom wearable to its required partner app.
+ * Maps every preset wearable and user-added custom/unlisted wearable to its required partner app.
  */
 export function resolveWearablePartnerApp(
   deviceName: string,
@@ -157,26 +251,54 @@ export function resolveWearablePartnerApp(
   if (/renpho/.test(lower)) {
     return PARTNER_BY_NAME.get("renpho")!;
   }
-  if (/strava|coros|suunto|wahoo|zwift/.test(lower)) {
+  if (/amazfit|zepp|helio ring|t-rex|gtr|gts|bip/.test(lower)) {
+    return PARTNER_BY_NAME.get("zepp (amazfit)")!;
+  }
+  if (/coros|pace\s*\d|apex\s*\d|vertix/.test(lower)) {
+    return PARTNER_BY_NAME.get("coros")!;
+  }
+  if (/suunto/.test(lower)) {
+    return PARTNER_BY_NAME.get("suunto")!;
+  }
+  if (/ultrahuman|ring air/.test(lower)) {
+    return PARTNER_BY_NAME.get("ultrahuman")!;
+  }
+  if (/strava|wahoo|zwift|hammerhead/.test(lower)) {
     return PARTNER_BY_NAME.get("strava")!;
   }
-  if (/google fit|health connect|pixel|wear os|nothing|android/.test(lower)) {
+  if (/google fit|health connect|pixel|wear os|nothing|android|xiaomi|mi band|huawei|ringconn/.test(lower)) {
     return PARTNER_BY_NAME.get("google fit / health connect")!;
   }
   return PARTNER_BY_NAME.get("google fit / health connect")!;
 }
 
+/**
+ * Resolves the recommended or explicitly chosen sync method for a preset or custom wearable.
+ */
+export function resolveWearableSyncMethod(
+  deviceName: string,
+  explicitPartnerApp?: string | null,
+  explicitSyncMethod?: string | null,
+): WearableSyncMethod {
+  const normalized = normalizeWearableSyncMethod(explicitSyncMethod);
+  if (normalized) return normalized;
+  const partner = resolveWearablePartnerApp(deviceName, explicitPartnerApp);
+  return partner.defaultSyncMethod;
+}
+
 export function wearableDeviceSlug(deviceName: string): string {
-  return deviceName
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "") || "wearable";
+  return (
+    deviceName
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "wearable"
+  );
 }
 
 export function mergeWearablesWithConnections(input: {
   presetHardware: readonly string[];
-  customWearables: readonly { name: string; partnerApp: PartnerAppName }[];
+  customWearables: readonly { name: string; partnerApp: PartnerAppName; syncMethod?: WearableSyncMethod }[];
   storedConnections: readonly WearableConnectionRecord[];
 }): WearableConnectionRecord[] {
   const storedByKey = new Map<string, WearableConnectionRecord>();
@@ -187,7 +309,11 @@ export function mergeWearablesWithConnections(input: {
   const seen = new Set<string>();
   const result: WearableConnectionRecord[] = [];
 
-  const addEntry = (deviceName: string, explicitPartner?: PartnerAppName) => {
+  const addEntry = (
+    deviceName: string,
+    explicitPartner?: PartnerAppName,
+    explicitSyncMethod?: WearableSyncMethod,
+  ) => {
     const clean = deviceName.trim();
     if (!clean) return;
     const key = clean.toLowerCase();
@@ -196,10 +322,16 @@ export function mergeWearablesWithConnections(input: {
 
     const stored = storedByKey.get(key);
     const partner = resolveWearablePartnerApp(clean, explicitPartner ?? stored?.partnerApp);
+    const syncMethod = resolveWearableSyncMethod(
+      clean,
+      partner.name,
+      stored?.syncMethod ?? explicitSyncMethod,
+    );
     result.push({
       deviceName: clean,
       partnerApp: partner.name,
       partnerUrl: partner.connectUrl,
+      syncMethod,
       status: stored?.status === "connected" ? "connected" : "not_connected",
       updatedAt: stored?.updatedAt ?? null,
     });
@@ -209,7 +341,7 @@ export function mergeWearablesWithConnections(input: {
     addEntry(hw);
   }
   for (const custom of input.customWearables) {
-    addEntry(custom.name, custom.partnerApp);
+    addEntry(custom.name, custom.partnerApp, custom.syncMethod);
   }
 
   return result;
@@ -232,13 +364,17 @@ export function loadLocalWearableConnections(
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
     return parsed
-      .filter((item): item is WearableConnectionRecord => Boolean(item && typeof item === "object" && typeof (item as WearableConnectionRecord).deviceName === "string"))
+      .filter((item): item is WearableConnectionRecord =>
+        Boolean(item && typeof item === "object" && typeof (item as WearableConnectionRecord).deviceName === "string"),
+      )
       .map((item) => {
         const partner = resolveWearablePartnerApp(item.deviceName, item.partnerApp);
+        const syncMethod = resolveWearableSyncMethod(item.deviceName, partner.name, item.syncMethod);
         return {
           deviceName: item.deviceName.trim(),
           partnerApp: partner.name,
           partnerUrl: partner.connectUrl,
+          syncMethod,
           status: item.status === "connected" ? "connected" : "not_connected",
           updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : null,
         };
@@ -258,10 +394,12 @@ export function saveLocalWearableConnections(
     const clean = item.deviceName.trim();
     if (!clean) continue;
     const partner = resolveWearablePartnerApp(clean, item.partnerApp);
+    const syncMethod = resolveWearableSyncMethod(clean, partner.name, item.syncMethod);
     dedupedMap.set(clean.toLowerCase(), {
       deviceName: clean,
       partnerApp: partner.name,
       partnerUrl: partner.connectUrl,
+      syncMethod,
       status: item.status === "connected" ? "connected" : "not_connected",
       updatedAt: item.updatedAt ?? null,
     });
