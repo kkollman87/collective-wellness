@@ -12,7 +12,6 @@ import {
   DIETARY_EXCLUSIONS,
   FASTING_TIME_BLOCK_PRESETS,
   FASTING_WINDOW_DEFAULTS,
-  formatClockTime12h,
   formatMinutesAsHoursMinutes,
   loadMealPlanConfig,
   normalizeMealPlanConfig,
@@ -38,7 +37,19 @@ import {
   type DailyNutritionLog,
   type LoggedMealEntry,
 } from "../../lib/nutrition-log";
-import { FASTING_WINDOWS, loadOnboardingProfile } from "../../lib/onboarding-profile";
+import {
+  loadOnboardingProfile,
+  saveOnboardingProfile,
+  type OnboardingProfile,
+} from "../../lib/onboarding-profile";
+import {
+  formatClockTime,
+  formatFastingWindowLabel,
+  formatIsoTimestamp,
+  formatTimeRange,
+  QUESTIONNAIRE_FASTING_WINDOW_ORDER,
+} from "../../lib/time-format";
+import { useTimeFormat } from "../../lib/use-time-format";
 import GroceryList from "../grocery/grocery-list";
 
 type MealsApiResponse = {
@@ -55,19 +66,10 @@ type NutritionLogApiResponse = {
   log?: DailyNutritionLog;
 };
 
-function formatLocalTimestampFromIso(iso: string | null): string | null {
-  if (!iso) return null;
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) return null;
-  return new Intl.DateTimeFormat(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(parsed);
-}
-
 export default function MealPlanner() {
   const { user, ready } = useAuth();
   const userScope = user?.id ?? user?.email ?? null;
+  const timeFormat = useTimeFormat();
   const [config, setConfig] = useState<MealPlanConfig>(() => normalizeMealPlanConfig(undefined));
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [saveMessage, setSaveMessage] = useState<string>("");
@@ -96,8 +98,23 @@ export default function MealPlanner() {
 
   useEffect(() => {
     mountedRef.current = true;
+    const onProfileUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<OnboardingProfile>).detail;
+      if (!detail || typeof detail !== "object") return;
+      const mergedStores = Array.isArray(detail.groceryStores) ? detail.groceryStores : [];
+      if (mergedStores.length > 0) {
+        const next = normalizeMealPlanConfig({
+          ...latestConfigRef.current,
+          groceryStores: mergedStores,
+        });
+        latestConfigRef.current = next;
+        setConfig(next);
+      }
+    };
+    window.addEventListener("collective-wellness:profile-updated", onProfileUpdated);
     return () => {
       mountedRef.current = false;
+      window.removeEventListener("collective-wellness:profile-updated", onProfileUpdated);
     };
   }, []);
 
@@ -359,8 +376,8 @@ export default function MealPlanner() {
   const mealPlan = useMemo(() => buildDailyMealPlan(config), [config]);
   const timerStatus = useMemo(() => computeFastingTimerStatus(config.fastingTimer, nowMs), [config.fastingTimer, nowMs]);
   const localWindow = useMemo(
-    () => computeLocalWindowPhase(config.eatingStartTime, config.eatingEndTime, new Date(nowMs)),
-    [config.eatingStartTime, config.eatingEndTime, nowMs],
+    () => computeLocalWindowPhase(config.eatingStartTime, config.eatingEndTime, new Date(nowMs), timeFormat),
+    [config.eatingStartTime, config.eatingEndTime, nowMs, timeFormat],
   );
   const loggedTotals = useMemo(() => computeLoggedNutritionTotals(nutritionLog), [nutritionLog]);
   const loggedRecipeIds = useMemo(
@@ -583,8 +600,47 @@ export default function MealPlanner() {
     );
   }
 
-  const activeFastStartLabel = formatLocalTimestampFromIso(config.fastingTimer.startedAtIso);
-  const activeFastEndLabel = formatLocalTimestampFromIso(config.fastingTimer.targetEndAtIso);
+  function handleAddGroceryStoreTwoWay(storeName: string) {
+    const clean = storeName.trim().replace(/\s+/g, " ").slice(0, 60);
+    if (!clean) return;
+    applyConfigUpdate((current) => {
+      if (current.groceryStores.some((item) => item.toLowerCase() === clean.toLowerCase())) {
+        return current;
+      }
+      return {
+        ...current,
+        groceryStores: [...current.groceryStores, clean].slice(0, 16),
+      };
+    }, true);
+
+    const existingOnboarding = loadOnboardingProfile(window.localStorage, userScope);
+    if (!existingOnboarding.groceryStores.some((item) => item.toLowerCase() === clean.toLowerCase())) {
+      const updatedOnboarding = saveOnboardingProfile(
+        {
+          ...existingOnboarding,
+          groceryStores: [...existingOnboarding.groceryStores, clean].slice(0, 16),
+        },
+        window.localStorage,
+        userScope,
+      );
+      window.dispatchEvent(
+        new CustomEvent<OnboardingProfile>("collective-wellness:profile-updated", {
+          detail: updatedOnboarding,
+        }),
+      );
+      if (userScope) {
+        void fetch("/api/settings", {
+          method: "PATCH",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ onboardingProfile: updatedOnboarding }),
+        }).catch(() => undefined);
+      }
+    }
+  }
+
+  const activeFastStartLabel = formatIsoTimestamp(config.fastingTimer.startedAtIso, timeFormat);
+  const activeFastEndLabel = formatIsoTimestamp(config.fastingTimer.targetEndAtIso, timeFormat);
   const timerRemainingHoursMins = formatMinutesAsHoursMinutes(Math.ceil(timerStatus.remainingMs / 60_000));
 
   return (
@@ -679,11 +735,23 @@ export default function MealPlanner() {
               />
             </div>
             <div className="fasting-timeline-ticks" aria-hidden="true">
-              <span>12 AM</span>
-              <span>6 AM</span>
-              <span>12 PM</span>
-              <span>6 PM</span>
-              <span>12 AM</span>
+              {timeFormat === "24h" ? (
+                <>
+                  <span>00:00</span>
+                  <span>06:00</span>
+                  <span>12:00</span>
+                  <span>18:00</span>
+                  <span>24:00</span>
+                </>
+              ) : (
+                <>
+                  <span>12 AM</span>
+                  <span>6 AM</span>
+                  <span>12 PM</span>
+                  <span>6 PM</span>
+                  <span>12 AM</span>
+                </>
+              )}
             </div>
           </div>
 
@@ -704,7 +772,14 @@ export default function MealPlanner() {
                     data-testid={`preset-${preset.id}`}
                     onClick={() => handlePresetTimeBlock(preset)}
                   >
-                    <strong>{preset.label}</strong>
+                    <strong>
+                      {formatTimeRange(
+                        preset.eatingStartTime,
+                        preset.eatingEndTime,
+                        timeFormat,
+                        timeFormat === "24h" ? " - " : " to ",
+                      )}
+                    </strong>
                     <small>{preset.windowLabel}</small>
                   </button>
                 );
@@ -748,8 +823,10 @@ export default function MealPlanner() {
                 value={config.fastingWindow}
                 onChange={(event) => handleWindowChange(event.target.value as FastingWindowOption)}
               >
-                {FASTING_WINDOWS.map((window) => (
-                  <option key={window} value={window}>{window}</option>
+                {QUESTIONNAIRE_FASTING_WINDOW_ORDER.map((window) => (
+                  <option key={window} value={window}>
+                    {formatFastingWindowLabel(window, timeFormat)}
+                  </option>
                 ))}
               </select>
             </label>
@@ -866,7 +943,7 @@ export default function MealPlanner() {
                 {loggedTotals.waterOz >= loggedTotals.waterGoalOz
                   ? "Daily hydration goal met ✓"
                   : `${Math.max(0, loggedTotals.waterGoalOz - loggedTotals.waterOz)} oz left to reach ${loggedTotals.waterGoalOz} oz goal`}
-                {nutritionLog.lastHydrationAt ? ` · Last logged ${formatClockTime12h(nutritionLog.lastHydrationAt)}` : ""}
+                {nutritionLog.lastHydrationAt ? ` · Last logged ${formatClockTime(nutritionLog.lastHydrationAt, timeFormat)}` : ""}
               </small>
             </div>
 
@@ -1010,7 +1087,7 @@ export default function MealPlanner() {
                       <div>
                         <strong>{entry.name}</strong>
                         <small>
-                          {formatClockTime12h(entry.loggedAt)} · {entry.calories} kcal · {entry.proteinG}g P
+                          {formatClockTime(entry.loggedAt, timeFormat)} · {entry.calories} kcal · {entry.proteinG}g P
                         </small>
                       </div>
                       <button
@@ -1155,7 +1232,7 @@ export default function MealPlanner() {
                   <div className="meal-card-head">
                     <div>
                       <span className="module-tag">
-                        {formatClockTime12h(meal.time)} · {meal.slot.toUpperCase()}
+                        {formatClockTime(meal.time, timeFormat)} · {meal.slot.toUpperCase()}
                       </span>
                       <h3 id={mealHeadingId}>{meal.name}</h3>
                     </div>
@@ -1185,7 +1262,11 @@ export default function MealPlanner() {
           </div>
         </section>
 
-        <GroceryList config={config} userScope={userScope} />
+        <GroceryList
+          config={config}
+          userScope={userScope}
+          onAddGroceryStore={handleAddGroceryStoreTwoWay}
+        />
 
         <div className="onboarding-actions">
           <button type="button" className="primary-link" onClick={() => void flushPersist()}>

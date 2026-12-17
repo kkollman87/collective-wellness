@@ -19,6 +19,7 @@ import {
   type LoggedActivity,
 } from "../../lib/activities";
 import { useAuth } from "../../lib/auth-provider";
+import { useTimeFormat } from "../../lib/use-time-format";
 import {
   buildConsolidatedAgenda,
   formatAgendaTime,
@@ -100,6 +101,7 @@ export default function TodayHub() {
   const { user } = useAuth();
   const { openQuestionnaire, latestProfile } = useQuestionnaire();
   const userScope = user?.id ?? user?.email ?? null;
+  const timeFormat = useTimeFormat();
 
   const [today, setToday] = useState(() => getLocalCalendarDate());
   const [cycleDate, setCycleDate] = useState(() => getLocalCalendarDate().dateKey);
@@ -596,13 +598,13 @@ export default function TodayHub() {
             href="/mindfulness"
             className="meditation-alarm-badge sh-pill-action"
             data-testid="today-meditation-alarm-badge"
-            aria-label={`Meditation alarm set for ${formatAgendaTime(meditationAlarm)}. Open mindfulness settings.`}
+            aria-label={`Meditation alarm set for ${formatAgendaTime(meditationAlarm, timeFormat)}. Open mindfulness settings.`}
           >
             <span className="sh-mini-icon-box tone-teal" aria-hidden="true">
               <PillarMiniIcon name="alarm" size={16} />
             </span>
             <span>
-              <strong>Meditation · {formatAgendaTime(meditationAlarm)}</strong>
+              <strong>Meditation · {formatAgendaTime(meditationAlarm, timeFormat)}</strong>
               <small>10 min daily alarm</small>
             </span>
           </Link>
@@ -897,7 +899,7 @@ export default function TodayHub() {
                   </span>
                 </div>
                 <small className="agenda-item-meta">
-                  {formatRelativeAgendaDay(item.localDate, today.dateKey)} · {formatAgendaTime(item.startTime)} · {item.detail}
+                  {formatRelativeAgendaDay(item.localDate, today.dateKey)} · {formatAgendaTime(item.startTime, timeFormat)} · {item.detail}
                 </small>
               </li>
             ))}

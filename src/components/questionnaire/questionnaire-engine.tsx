@@ -7,7 +7,6 @@ import { discoverNearbyGroceryStores, type DiscoveredGroceryStore } from "../../
 import {
   defaultActiveDietDays,
   DIET_STYLES,
-  FASTING_WINDOWS,
   FITNESS_EQUIPMENT_OPTIONS,
   FITNESS_MODALITIES,
   GROCERY_BUDGETS,
@@ -64,6 +63,11 @@ import {
   saveLocalUserProfile,
   type DancingWolfPresetId,
 } from "../../lib/profile-avatar";
+import {
+  formatFastingWindowLabel,
+  QUESTIONNAIRE_FASTING_WINDOW_ORDER,
+} from "../../lib/time-format";
+import { useTimeFormat } from "../../lib/use-time-format";
 import { DancingWolfSvg } from "../profile/dancing-wolf-avatar";
 const zones = TARGET_ZONES;
 const devices = HARDWARE_OPTIONS;
@@ -96,6 +100,7 @@ export default function QuestionnaireEngine({
 }: QuestionnaireEngineProps) {
   const { user, ready } = useAuth();
   const userScope = user?.id ?? user?.email ?? null;
+  const timeFormat = useTimeFormat();
   const [profile, setProfile] = useState<Profile>(() => normalizeOnboardingProfile(undefined));
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [saveMessage, setSaveMessage] = useState<string>("");
@@ -103,6 +108,7 @@ export default function QuestionnaireEngine({
   const [discoveredStores, setDiscoveredStores] = useState<DiscoveredGroceryStore[]>([]);
   const [customZoneInput, setCustomZoneInput] = useState<string>("");
   const [customEquipInput, setCustomEquipInput] = useState<string>("");
+  const [customStoreInput, setCustomStoreInput] = useState<string>("");
   const [customHabitInput, setCustomHabitInput] = useState<string>("");
   const [customWearableInput, setCustomWearableInput] = useState<string>("");
   const [customWearablePartner, setCustomWearablePartner] = useState<PartnerAppName>("Google Fit / Health Connect");
@@ -502,6 +508,21 @@ export default function QuestionnaireEngine({
       ...current,
       customEquipment: current.customEquipment.filter((item) => item !== label),
     }));
+  }
+
+  function handleAddCustomStore() {
+    const clean = customStoreInput.trim().replace(/\s+/g, " ").slice(0, 60);
+    if (!clean) return;
+    updateProfile((current) => {
+      if (current.groceryStores.some((item) => item.toLowerCase() === clean.toLowerCase())) {
+        return current;
+      }
+      return {
+        ...current,
+        groceryStores: [...current.groceryStores, clean].slice(0, 16),
+      };
+    });
+    setCustomStoreInput("");
   }
 
   function handleAddCustomHabit() {
@@ -1026,12 +1047,13 @@ export default function QuestionnaireEngine({
             Fasting window
             <select
               aria-label="Fasting window"
+              data-testid="onboarding-fasting-window-select"
               value={profile.fastingWindow}
               onChange={(event) => handleFastingWindowChange(event.target.value)}
             >
-              {FASTING_WINDOWS.map((window) => (
+              {QUESTIONNAIRE_FASTING_WINDOW_ORDER.map((window) => (
                 <option key={window} value={window}>
-                  {window}
+                  {formatFastingWindowLabel(window, timeFormat)}
                 </option>
               ))}
             </select>
@@ -1158,6 +1180,30 @@ export default function QuestionnaireEngine({
               {store}
             </label>
           ))}
+        </div>
+        <div className="custom-option-row">
+          <input
+            type="text"
+            placeholder="Write in a custom grocery store (e.g. H-E-B, Wegmans, Farmers Market)"
+            aria-label="Add custom grocery store"
+            data-testid="add-custom-store-input"
+            value={customStoreInput}
+            onChange={(e) => setCustomStoreInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                handleAddCustomStore();
+              }
+            }}
+          />
+          <button
+            type="button"
+            className="secondary-button"
+            data-testid="add-custom-store-btn"
+            onClick={handleAddCustomStore}
+          >
+            Add store +
+          </button>
         </div>
       </section>
 

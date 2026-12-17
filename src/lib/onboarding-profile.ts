@@ -6,7 +6,7 @@ import {
 } from "./wearable-partners";
 
 export const ONBOARDING_PROFILE_KEY = "collective-wellness:onboarding-profile";
-export const FASTING_WINDOWS = ["Standard", "12:12", "14:10", "16:8", "18:6", "20:4", "OMAD", "Custom"] as const;
+export const FASTING_WINDOWS = ["Standard", "12:12", "14:10", "16:8", "18:6", "20:4", "21:3", "OMAD", "Custom"] as const;
 export const WORKOUT_DAY_OPTIONS = [2, 3, 4, 5] as const;
 
 export const FITNESS_MODALITIES = [

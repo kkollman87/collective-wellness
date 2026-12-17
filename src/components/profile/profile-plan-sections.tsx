@@ -9,10 +9,14 @@ import {
   loadOnboardingProfile,
   normalizeOnboardingProfile,
   saveOnboardingProfile,
+  slugifyCustomHabitKey,
   type OnboardingProfile,
   type OnboardingProfileInput,
 } from "../../lib/onboarding-profile";
+import { formatFastingWindowLabel } from "../../lib/time-format";
+import { useTimeFormat } from "../../lib/use-time-format";
 import {
+  detectWearablePartnerApp,
   dispatchWearableConnectionsUpdated,
   loadLocalWearableConnections,
   mergeWearablesWithConnections,
@@ -28,12 +32,18 @@ import {
 export default function ProfilePlanSections() {
   const { user, ready } = useAuth();
   const userScope = user?.id ?? user?.email ?? null;
+  const timeFormat = useTimeFormat();
 
   const [onboarding, setOnboarding] = useState<OnboardingProfile>(() => normalizeOnboardingProfile(undefined));
   const [storedConnections, setStoredConnections] = useState<WearableConnectionRecord[]>([]);
   const [updatingDevice, setUpdatingDevice] = useState<string | null>(null);
   const [connectionMessage, setConnectionMessage] = useState<string>("");
   const [connectionWarning, setConnectionWarning] = useState<boolean>(false);
+  const [customZoneInput, setCustomZoneInput] = useState<string>("");
+  const [customStoreInput, setCustomStoreInput] = useState<string>("");
+  const [customHabitInput, setCustomHabitInput] = useState<string>("");
+  const [customWearableInput, setCustomWearableInput] = useState<string>("");
+  const [profileSyncNotice, setProfileSyncNotice] = useState<string>("");
 
   const connectionsRef = useRef<WearableConnectionRecord[]>(storedConnections);
 
@@ -224,6 +234,101 @@ export default function ProfilePlanSections() {
   const allZones = [...onboarding.targetZones, ...onboarding.customTargetZones];
   const allEquipment = [...onboarding.fitnessGoals.equipment, ...onboarding.customEquipment];
 
+  function persistOnboardingPatch(
+    updater: (current: OnboardingProfile) => OnboardingProfile,
+    notice: string,
+  ) {
+    const next = saveOnboardingProfile(updater(onboarding), window.localStorage, userScope);
+    setOnboarding(next);
+    setProfileSyncNotice(notice);
+    window.dispatchEvent(
+      new CustomEvent<OnboardingProfile>("collective-wellness:profile-updated", { detail: next }),
+    );
+    if (userScope) {
+      void fetch("/api/settings", {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ onboardingProfile: next }),
+      }).catch(() => undefined);
+    }
+  }
+
+  function handleProfileAddZone() {
+    const clean = customZoneInput.trim().replace(/\s+/g, " ").slice(0, 48);
+    if (!clean) return;
+    if (
+      !onboarding.targetZones.some((item) => item.toLowerCase() === clean.toLowerCase()) &&
+      !onboarding.customTargetZones.some((item) => item.toLowerCase() === clean.toLowerCase())
+    ) {
+      persistOnboardingPatch(
+        (current) => ({
+          ...current,
+          customTargetZones: [...current.customTargetZones, clean].slice(0, 12),
+        }),
+        `Added custom target area "${clean}" and synced with Fitness & Questionnaire.`,
+      );
+    }
+    setCustomZoneInput("");
+  }
+
+  function handleProfileAddStore() {
+    const clean = customStoreInput.trim().replace(/\s+/g, " ").slice(0, 60);
+    if (!clean) return;
+    if (!onboarding.groceryStores.some((item) => item.toLowerCase() === clean.toLowerCase())) {
+      persistOnboardingPatch(
+        (current) => ({
+          ...current,
+          groceryStores: [...current.groceryStores, clean].slice(0, 16),
+        }),
+        `Added "${clean}" to preferred grocery stores and synced with Grocery & Questionnaire.`,
+      );
+    }
+    setCustomStoreInput("");
+  }
+
+  function handleProfileAddHabit() {
+    const clean = customHabitInput.trim().replace(/\s+/g, " ").slice(0, 52);
+    if (!clean) return;
+    const key = slugifyCustomHabitKey(clean);
+    if (!onboarding.customHabits.some((item) => item.key === key || item.label.toLowerCase() === clean.toLowerCase())) {
+      persistOnboardingPatch(
+        (current) => ({
+          ...current,
+          customHabits: [...current.customHabits, { key, label: clean }].slice(0, 12),
+        }),
+        `Added custom habit "${clean}" and synced with Habits, Today Hub & Questionnaire.`,
+      );
+    }
+    setCustomHabitInput("");
+  }
+
+  function handleProfileAddWearable() {
+    const clean = customWearableInput.trim().replace(/\s+/g, " ").slice(0, 52);
+    if (!clean) return;
+    const detection = detectWearablePartnerApp(clean);
+    if (
+      !onboarding.hardware.some((item) => item.toLowerCase() === clean.toLowerCase()) &&
+      !onboarding.customWearables.some((item) => item.name.toLowerCase() === clean.toLowerCase())
+    ) {
+      persistOnboardingPatch(
+        (current) => ({
+          ...current,
+          customWearables: [
+            ...current.customWearables,
+            {
+              name: clean,
+              partnerApp: detection.partner.name,
+              syncMethod: detection.partner.defaultSyncMethod,
+            },
+          ].slice(0, 12),
+        }),
+        `Added "${clean}" (via ${detection.partner.name}) and synced with Questionnaire.`,
+      );
+    }
+    setCustomWearableInput("");
+  }
+
   return (
     <section
       className="profile-plan-sections"
@@ -239,6 +344,12 @@ export default function ProfilePlanSections() {
           Edit full questionnaire →
         </Link>
       </div>
+
+      {profileSyncNotice && (
+        <p className="save-confirmation" aria-live="polite" data-testid="profile-custom-sync-notice">
+          {profileSyncNotice}
+        </p>
+      )}
 
       <div className="profile-sections-grid">
         {/* Section 1: Fitness Goals & Routine */}
@@ -283,6 +394,30 @@ export default function ProfilePlanSections() {
                 <span className="wearable-metric-chip">Balanced full body</span>
               )}
             </div>
+            <div className="custom-option-row compact">
+              <input
+                type="text"
+                placeholder="Write in custom target area..."
+                aria-label="Write in custom target area on Profile"
+                data-testid="profile-add-custom-zone-input"
+                value={customZoneInput}
+                onChange={(e) => setCustomZoneInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleProfileAddZone();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="secondary-button"
+                data-testid="profile-add-custom-zone-btn"
+                onClick={handleProfileAddZone}
+              >
+                Add +
+              </button>
+            </div>
           </div>
           <div className="profile-chip-block">
             <small>Equipment</small>
@@ -318,7 +453,9 @@ export default function ProfilePlanSections() {
             </div>
             <div>
               <dt>Fasting window</dt>
-              <dd>{onboarding.fastingWindow}</dd>
+              <dd data-testid="profile-fasting-window-value">
+                {formatFastingWindowLabel(onboarding.fastingWindow, timeFormat)}
+              </dd>
             </div>
             <div>
               <dt>Active days</dt>
@@ -346,6 +483,30 @@ export default function ProfilePlanSections() {
                 <span className="wearable-metric-chip">Add nearby stores</span>
               )}
             </div>
+            <div className="custom-option-row compact">
+              <input
+                type="text"
+                placeholder="Write in custom grocery store..."
+                aria-label="Write in custom grocery store on Profile"
+                data-testid="profile-add-custom-store-input"
+                value={customStoreInput}
+                onChange={(e) => setCustomStoreInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleProfileAddStore();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="secondary-button"
+                data-testid="profile-add-custom-store-btn"
+                onClick={handleProfileAddStore}
+              >
+                Add +
+              </button>
+            </div>
           </div>
         </section>
 
@@ -367,7 +528,9 @@ export default function ProfilePlanSections() {
           <dl className="profile-summary-list">
             <div>
               <dt>Meditation alarm</dt>
-              <dd>{formatAgendaTime(onboarding.habitBaselines.meditationAlarm)}</dd>
+              <dd data-testid="profile-meditation-alarm-value">
+                {formatAgendaTime(onboarding.habitBaselines.meditationAlarm, timeFormat)}
+              </dd>
             </div>
             <div>
               <dt>Timezone</dt>
@@ -391,6 +554,30 @@ export default function ProfilePlanSections() {
                   {custom.label}
                 </span>
               ))}
+            </div>
+            <div className="custom-option-row compact">
+              <input
+                type="text"
+                placeholder="Write in custom daily habit..."
+                aria-label="Write in custom habit on Profile"
+                data-testid="profile-add-custom-habit-input"
+                value={customHabitInput}
+                onChange={(e) => setCustomHabitInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleProfileAddHabit();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="secondary-button"
+                data-testid="profile-add-custom-habit-btn"
+                onClick={handleProfileAddHabit}
+              >
+                Add +
+              </button>
             </div>
           </div>
         </section>
@@ -509,6 +696,31 @@ export default function ProfilePlanSections() {
               })}
             </ul>
           )}
+
+          <div className="custom-option-row compact">
+            <input
+              type="text"
+              placeholder="Write in custom or unlisted wearable (e.g. Amazfit, Coros, Suunto)..."
+              aria-label="Write in custom wearable on Profile"
+              data-testid="profile-add-custom-wearable-input"
+              value={customWearableInput}
+              onChange={(e) => setCustomWearableInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleProfileAddWearable();
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="secondary-button"
+              data-testid="profile-add-custom-wearable-btn"
+              onClick={handleProfileAddWearable}
+            >
+              Add wearable +
+            </button>
+          </div>
         </section>
       </div>
     </section>

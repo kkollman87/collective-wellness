@@ -4,6 +4,10 @@ import {
   type RawGroceryIngredient,
 } from "./grocery";
 import {
+  formatClockTime,
+  type TimeFormat,
+} from "./time-format";
+import {
   FASTING_WINDOWS,
   normalizeGroceryStores,
   type GroceryBudget,
@@ -141,9 +145,10 @@ export const FASTING_WINDOW_DEFAULTS: Record<
   Standard: { fastingHours: 12, eatingHours: 12, startTime: "08:00", endTime: "20:00", mealCount: 3 },
   "12:12": { fastingHours: 12, eatingHours: 12, startTime: "08:00", endTime: "20:00", mealCount: 3 },
   "14:10": { fastingHours: 14, eatingHours: 10, startTime: "10:00", endTime: "20:00", mealCount: 3 },
-  "16:8": { fastingHours: 16, eatingHours: 8, startTime: "12:00", endTime: "20:00", mealCount: 3 },
+  "16:8": { fastingHours: 16, eatingHours: 8, startTime: "14:00", endTime: "22:00", mealCount: 3 },
   "18:6": { fastingHours: 18, eatingHours: 6, startTime: "13:00", endTime: "19:00", mealCount: 2 },
-  "20:4": { fastingHours: 20, eatingHours: 4, startTime: "15:00", endTime: "19:00", mealCount: 2 },
+  "20:4": { fastingHours: 20, eatingHours: 4, startTime: "16:00", endTime: "20:00", mealCount: 2 },
+  "21:3": { fastingHours: 21, eatingHours: 3, startTime: "18:00", endTime: "21:00", mealCount: 1 },
   OMAD: { fastingHours: 23, eatingHours: 1, startTime: "18:00", endTime: "19:00", mealCount: 1 },
   Custom: { fastingHours: 16, eatingHours: 8, startTime: "11:00", endTime: "19:00", mealCount: 2 },
 };
@@ -392,6 +397,16 @@ export const FASTING_TIME_BLOCK_PRESETS: readonly FastingTimeBlockPreset[] = [
     fastingHours: 20,
   },
   {
+    id: "block-6pm-9pm",
+    label: "6:00 PM to 9:00 PM",
+    windowLabel: "21:3 (6 to 9) · 3h eat / 21h fast",
+    fastingWindow: "21:3",
+    eatingStartTime: "18:00",
+    eatingEndTime: "21:00",
+    eatingHours: 3,
+    fastingHours: 21,
+  },
+  {
     id: "block-12pm-8pm",
     label: "12:00 PM to 8:00 PM",
     windowLabel: "16:8 Classic · 8h eat / 16h fast",
@@ -441,6 +456,7 @@ export function computeLocalWindowPhase(
   eatingStartTime: string,
   eatingEndTime: string,
   now: Date = new Date(),
+  timeFormat: TimeFormat = "12h",
 ): LocalWindowPhase {
   const safeStart = isValidClockTime(eatingStartTime) ? eatingStartTime.trim() : "12:00";
   const safeEnd = isValidClockTime(eatingEndTime) ? eatingEndTime.trim() : "20:00";
@@ -460,12 +476,13 @@ export function computeLocalWindowPhase(
     minutesUntilTransition = startMin > nowMin ? startMin - nowMin : 1440 - nowMin + startMin;
   }
 
-  const eatingRangeLabel = `${formatClockTime12h(safeStart)} to ${formatClockTime12h(safeEnd)}`;
-  const fastingRangeLabel = `${formatClockTime12h(safeEnd)} to ${formatClockTime12h(safeStart)}`;
-  const currentTimeLabel = formatClockTime12h(minutesToTime(nowMin));
+  const rangeSep = timeFormat === "24h" ? " - " : " to ";
+  const eatingRangeLabel = `${formatClockTime(safeStart, timeFormat)}${rangeSep}${formatClockTime(safeEnd, timeFormat)}`;
+  const fastingRangeLabel = `${formatClockTime(safeEnd, timeFormat)}${rangeSep}${formatClockTime(safeStart, timeFormat)}`;
+  const currentTimeLabel = formatClockTime(minutesToTime(nowMin), timeFormat);
   const nextTransitionLabel = inEatingWindow
-    ? `Eating window ends at ${formatClockTime12h(safeEnd)} (${formatMinutesAsHoursMinutes(minutesUntilTransition)})`
-    : `Eating window opens at ${formatClockTime12h(safeStart)} (${formatMinutesAsHoursMinutes(minutesUntilTransition)})`;
+    ? `Eating window ends at ${formatClockTime(safeEnd, timeFormat)} (${formatMinutesAsHoursMinutes(minutesUntilTransition)})`
+    : `Eating window opens at ${formatClockTime(safeStart, timeFormat)} (${formatMinutesAsHoursMinutes(minutesUntilTransition)})`;
 
   const eatingSegments: Array<{ startPercent: number; widthPercent: number }> = [];
   if (!crossesMidnight) {

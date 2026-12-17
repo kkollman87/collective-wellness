@@ -29,13 +29,20 @@ type GroceryListProps = {
   config: MealPlanConfig;
   userScope?: string | null;
   defaultDays?: number;
+  onAddGroceryStore?: (storeName: string) => void;
 };
 
-export default function GroceryList({ config, userScope = null, defaultDays = 3 }: GroceryListProps) {
+export default function GroceryList({
+  config,
+  userScope = null,
+  defaultDays = 3,
+  onAddGroceryStore,
+}: GroceryListProps) {
   const [daysCount, setDaysCount] = useState<number>(defaultDays);
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
   const [hideChecked, setHideChecked] = useState<boolean>(false);
   const [extraInput, setExtraInput] = useState<string>("");
+  const [customStoreInput, setCustomStoreInput] = useState<string>("");
   const [extraItems, setExtraItems] = useState<string[]>([]);
   const [syncBadge, setSyncBadge] = useState<string>("Saved on this device");
 
@@ -252,6 +259,56 @@ export default function GroceryList({ config, userScope = null, defaultDays = 3 
           </button>
         ))}
       </div>
+
+      {onAddGroceryStore && (
+        <div className="grocery-stores-sync-strip" data-testid="grocery-preferred-stores">
+          <div className="profile-chip-row">
+            <span className="eyebrow">PREFERRED STORES · TWO-WAY SYNC</span>
+            {config.groceryStores.length > 0 ? (
+              config.groceryStores.map((store) => (
+                <span key={store} className="wearable-metric-chip" data-testid="grocery-store-chip">
+                  {store}
+                </span>
+              ))
+            ) : (
+              <span className="wearable-metric-chip">No preferred stores yet</span>
+            )}
+          </div>
+          <div className="custom-option-row compact">
+            <input
+              type="text"
+              placeholder="Write in custom grocery store (syncs to Profile & Questionnaire)..."
+              aria-label="Add custom grocery store in Grocery list"
+              data-testid="grocery-add-custom-store-input"
+              value={customStoreInput}
+              onChange={(event) => setCustomStoreInput(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  const clean = customStoreInput.trim().replace(/\s+/g, " ").slice(0, 60);
+                  if (clean) {
+                    onAddGroceryStore(clean);
+                    setCustomStoreInput("");
+                  }
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="secondary-button"
+              data-testid="grocery-add-custom-store-btn"
+              onClick={() => {
+                const clean = customStoreInput.trim().replace(/\s+/g, " ").slice(0, 60);
+                if (!clean) return;
+                onAddGroceryStore(clean);
+                setCustomStoreInput("");
+              }}
+            >
+              Add store +
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="grocery-groups" data-testid="grocery-groups">
         {allItemsHidden ? (

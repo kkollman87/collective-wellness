@@ -8,12 +8,14 @@ import {
   type OnboardingProfile,
 } from "../../../lib/onboarding-profile";
 import { SESSION_COOKIE, verifySessionToken } from "../../../lib/session";
+import { isValidTimeFormat, type TimeFormat } from "../../../lib/time-format";
 
 const methods = ["push", "in-app", "email", "muted"] as const;
 
 type SettingsRow = {
   notification_method: string | null;
   cycle_start_date: string | null;
+  time_format?: string | null;
   onboarding_profile: Record<string, unknown> | null;
   profile_version: number | null;
   updated_at: string | null;
@@ -21,6 +23,7 @@ type SettingsRow = {
 
 const withSchemaHeal = createSchemaHealer(async () => {
   await sql`ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS cycle_start_date DATE`;
+  await sql`ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS time_format TEXT NOT NULL DEFAULT '12h'`;
   await sql`ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS onboarding_profile JSONB`;
   await sql`ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS workout_days SMALLINT`;
   await sql`ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS fasting_window TEXT`;
@@ -53,6 +56,7 @@ function formatSettingsPayload(row?: SettingsRow) {
   return {
     notificationMethod: row?.notification_method ?? "in-app",
     cycleStartDate: row?.cycle_start_date ?? null,
+    timeFormat: row?.time_format === "24h" ? ("24h" as TimeFormat) : ("12h" as TimeFormat),
     onboardingProfile: row?.onboarding_profile ? normalizeOnboardingProfile(row.onboarding_profile) : null,
     profileVersion: typeof row?.profile_version === "number" ? row.profile_version : 0,
     updatedAt: row?.updated_at ?? null,
@@ -69,6 +73,7 @@ async function selectSettingsRow(userId: string): Promise<SettingsRow | undefine
     () => sql`SELECT
         notification_method,
         cycle_start_date::text AS cycle_start_date,
+        time_format,
         onboarding_profile,
         profile_version,
         updated_at::text AS updated_at
@@ -124,17 +129,20 @@ export async function PATCH(request: Request) {
     const body = parsed.body as {
       notificationMethod?: unknown;
       cycleStartDate?: unknown;
+      timeFormat?: unknown;
       onboardingProfile?: unknown;
       expectedVersion?: unknown;
     };
 
   const notificationMethod = body.notificationMethod;
   const cycleStartDate = body.cycleStartDate;
+  const timeFormat = body.timeFormat;
   const hasMethod = notificationMethod !== undefined;
   const hasDate = cycleStartDate !== undefined;
+  const hasTimeFormat = timeFormat !== undefined;
   const hasProfile = body.onboardingProfile !== undefined;
 
-  if (!hasMethod && !hasDate && !hasProfile) {
+  if (!hasMethod && !hasDate && !hasTimeFormat && !hasProfile) {
     return Response.json({ error: "No settings supplied." }, { status: 400, headers: NO_STORE_HEADERS });
   }
   if (hasMethod && (typeof notificationMethod !== "string" || !methods.includes(notificationMethod as (typeof methods)[number]))) {
@@ -142,6 +150,9 @@ export async function PATCH(request: Request) {
   }
   if (hasDate && !isValidIsoDate(cycleStartDate)) {
     return Response.json({ error: "Invalid cycle start date." }, { status: 400, headers: NO_STORE_HEADERS });
+  }
+  if (hasTimeFormat && !isValidTimeFormat(timeFormat)) {
+    return Response.json({ error: "Invalid time format. Use '12h' or '24h'." }, { status: 400, headers: NO_STORE_HEADERS });
   }
 
   let expectedVersion: number | null = null;
@@ -159,6 +170,34 @@ export async function PATCH(request: Request) {
       return Response.json({ error: validated.error }, { status: 400, headers: NO_STORE_HEADERS });
     }
     normalizedProfile = validated.profile;
+  }
+
+  const timeFormatValue: TimeFormat | null = hasTimeFormat ? (timeFormat as TimeFormat) : null;
+
+  if (hasTimeFormat && !hasMethod && !hasDate && !hasProfile) {
+    const tfRows = await withSchemaHeal(
+      () => sql`INSERT INTO user_settings (user_id, time_format, updated_at)
+        VALUES (${userId}, ${timeFormatValue}, NOW())
+        ON CONFLICT (user_id) DO UPDATE SET
+          time_format = EXCLUDED.time_format,
+          updated_at = NOW()
+        RETURNING
+          notification_method,
+          cycle_start_date::text AS cycle_start_date,
+          time_format,
+          onboarding_profile,
+          profile_version,
+          updated_at::text AS updated_at`,
+    );
+    const savedTf = tfRows[0] as SettingsRow | undefined;
+    return Response.json(
+      {
+        timeFormat: savedTf?.time_format === "24h" ? "24h" : (timeFormatValue ?? "12h"),
+        profileVersion: typeof savedTf?.profile_version === "number" ? savedTf.profile_version : 0,
+        updatedAt: savedTf?.updated_at ?? null,
+      },
+      { headers: NO_STORE_HEADERS },
+    );
   }
 
   const dateValue = hasDate ? (cycleStartDate as string) : null;
@@ -266,10 +305,17 @@ export async function PATCH(request: Request) {
     await syncHabitBaselines(userId, normalizedProfile);
   }
 
+  if (hasTimeFormat && timeFormatValue) {
+    await withSchemaHeal(
+      () => sql`UPDATE user_settings SET time_format = ${timeFormatValue}, updated_at = NOW() WHERE user_id = ${userId}`,
+    );
+  }
+
   return Response.json(
     {
       ...(hasMethod ? { notificationMethod: persisted.notification_method } : {}),
       ...(hasDate ? { cycleStartDate: persisted.cycle_start_date } : {}),
+      ...(hasTimeFormat ? { timeFormat: timeFormatValue } : {}),
       ...(hasProfile ? { onboardingProfile: normalizedProfile } : {}),
       profileVersion: typeof persisted.profile_version === "number" ? persisted.profile_version : 0,
       updatedAt: persisted.updated_at ?? null,

@@ -1,5 +1,6 @@
 import { buildCuratedCommunityEvents, type CommunityEvent, type RsvpStatus } from "./events";
 import { addDaysToDateKey, isValidDateKey } from "./habits";
+import { formatClockTime, type TimeFormat } from "./time-format";
 
 export type CalendarAppointment = {
   id: string;
@@ -77,14 +78,8 @@ export function saveSyncedCalendarAppointments(
   }
 }
 
-export function formatAgendaTime(time24: string): string {
-  const match = TIME_PATTERN.exec(time24.trim());
-  if (!match) return time24;
-  const hours = Number(match[1]);
-  const minutes = match[2];
-  const suffix = hours >= 12 ? "PM" : "AM";
-  const hour12 = hours % 12 === 0 ? 12 : hours % 12;
-  return `${hour12}:${minutes} ${suffix}`;
+export function formatAgendaTime(time24: string, format: TimeFormat = "12h"): string {
+  return formatClockTime(time24, format);
 }
 
 export function formatRelativeAgendaDay(localDate: string, todayDateKey: string): string {

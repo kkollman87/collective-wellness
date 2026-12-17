@@ -3,11 +3,12 @@
 import Link from "next/link";
 import {
   EVENING_ROUTINE_STEPS,
-  formatSleepClockTime,
   formatSleepDuration,
   sleepScoreTone,
   type SleepLogRecord,
 } from "../../lib/sleep";
+import { formatClockTime } from "../../lib/time-format";
+import { useTimeFormat } from "../../lib/use-time-format";
 import { PillarMiniIcon, ProgressRing } from "../dashboard/visual-primitives";
 
 type TodaySleepCardProps = {
@@ -16,6 +17,7 @@ type TodaySleepCardProps = {
 };
 
 export default function TodaySleepCard({ latestLog, averageScore }: TodaySleepCardProps) {
+  const timeFormat = useTimeFormat();
   const score = latestLog?.sleepScore ?? 0;
   const band = latestLog?.scoreBand ?? null;
   const badgeTone = band ? sleepScoreTone(band) : "plum";
@@ -64,8 +66,8 @@ export default function TodaySleepCard({ latestLog, averageScore }: TodaySleepCa
             </strong>
             <span className="today-sleep-window" data-testid="today-sleep-window">
               {latestLog
-                ? `${formatSleepClockTime(latestLog.bedtime)} → ${formatSleepClockTime(latestLog.wakeTime)}`
-                : "10:30 PM → 6:30 AM"}
+                ? `${formatClockTime(latestLog.bedtime, timeFormat)} → ${formatClockTime(latestLog.wakeTime, timeFormat)}`
+                : `${formatClockTime("22:30", timeFormat)} → ${formatClockTime("06:30", timeFormat)}`}
             </span>
           </div>
           <small className="today-sleep-cpap" data-testid="today-sleep-cpap-badge">
