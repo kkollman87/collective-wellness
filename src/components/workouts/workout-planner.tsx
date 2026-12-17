@@ -51,6 +51,7 @@ import {
   type WorkoutRoutinePreset,
 } from "../../lib/onboarding-profile";
 import { useQuestionnaire } from "../../lib/questionnaire-provider";
+import { getOfflineSyncEngine } from "../../lib/sync";
 import {
   buildWorkoutProgram,
   calculateDayVolume,
@@ -550,20 +551,41 @@ export default function WorkoutPlanner() {
           return;
         }
 
+        const workoutPayload = {
+          dayKey: day.dayKey,
+          localDate,
+          week,
+          experience,
+          exercises: day.exercises,
+          completed: dayIsDone,
+        };
+
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+          await getOfflineSyncEngine().enqueueWorkoutLog(workoutPayload);
+          setDayStatusWarning((current) => ({ ...current, [day.dayKey]: false }));
+          setDayStatus((current) => ({
+            ...current,
+            [day.dayKey]: "Offline — queued in SQLite sync store. Will sync automatically when reconnected.",
+          }));
+          return;
+        }
+
         const response = await fetch("/api/workouts", {
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            dayKey: day.dayKey,
-            localDate,
-            week,
-            experience,
-            exercises: day.exercises,
-            completed: dayIsDone,
-          }),
+          body: JSON.stringify(workoutPayload),
         });
         if (!response.ok) {
+          if (response.status >= 500) {
+            await getOfflineSyncEngine().enqueueWorkoutLog(workoutPayload);
+            setDayStatusWarning((current) => ({ ...current, [day.dayKey]: true }));
+            setDayStatus((current) => ({
+              ...current,
+              [day.dayKey]: "Saved to SQLite offline queue — will retry automatically.",
+            }));
+            return;
+          }
           setDayStatusWarning((current) => ({ ...current, [day.dayKey]: true }));
           setDayStatus((current) => ({ ...current, [day.dayKey]: "Saved locally. Cloud sync failed — try again." }));
           return;
@@ -582,8 +604,19 @@ export default function WorkoutPlanner() {
           [day.dayKey]: options?.autoCompleted ? "Session completed & saved to analytics." : "Workout log synced.",
         }));
       } catch {
+        await getOfflineSyncEngine().enqueueWorkoutLog({
+          dayKey: day.dayKey,
+          localDate,
+          week,
+          experience,
+          exercises: day.exercises,
+          completed: dayIsDone,
+        });
         setDayStatusWarning((current) => ({ ...current, [day.dayKey]: true }));
-        setDayStatus((current) => ({ ...current, [day.dayKey]: "Saved locally. Cloud sync unavailable." }));
+        setDayStatus((current) => ({
+          ...current,
+          [day.dayKey]: "Saved locally & queued in SQLite sync store.",
+        }));
       } finally {
         savingDaysRef.current.delete(day.dayKey);
       }

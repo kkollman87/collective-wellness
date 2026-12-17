@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { getOfflineSyncEngine } from "./sync";
 import {
   buildAutomaticCoachingCue,
   buildZoneGuidance,
@@ -219,6 +220,22 @@ export function useWorkoutTelemetry(options?: {
         targetZone: overrides?.targetZone ?? defaultTargetZone,
       };
 
+      // If disconnected from network interfaces, start immediately in local offline mode and queue in SQLite.
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        setTransport("local");
+        const initial = createInitialTelemetrySummary({
+          sessionId,
+          activityType: startMsg.activityType,
+          maxHr: startMsg.maxHr,
+          targetZone: startMsg.targetZone,
+        });
+        bpmSumRef.current = 0;
+        setSummary(initial);
+        setZones(computeHeartRateZones(initial.maxHr));
+        void getOfflineSyncEngine().enqueueTelemetryUpdate(startMsg);
+        return;
+      }
+
       if (typeof window !== "undefined" && typeof WebSocket !== "undefined") {
         const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
         const wsUrl = `${proto}//${window.location.host}/api/telemetry?sessionId=${encodeURIComponent(sessionId)}`;
@@ -283,9 +300,14 @@ export function useWorkoutTelemetry(options?: {
         wsRef.current.send(JSON.stringify(msg));
         return;
       }
-      if (transport === "sse-duplex") {
+      if (transport === "sse-duplex" && (typeof navigator === "undefined" || navigator.onLine !== false)) {
         const ok = await sendUpstreamHttp(msg);
         if (ok) return;
+      }
+
+      // Queue update in offline-first SQLite sync engine whenever disconnected or upstream delivery failed.
+      if (msg.type !== "ping") {
+        void getOfflineSyncEngine().enqueueTelemetryUpdate(msg as Record<string, unknown> & { type: string });
       }
 
       // Local deterministic update when signed out / offline

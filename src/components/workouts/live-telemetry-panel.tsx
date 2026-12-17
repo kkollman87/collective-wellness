@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useOfflineSync } from "../../lib/sync";
 import { type HeartRateZoneNumber } from "../../lib/telemetry";
 import { useWorkoutTelemetry } from "../../lib/use-workout-telemetry";
 import { CoachingNotificationCenter } from "../coaching";
@@ -15,6 +16,7 @@ const QUICK_HR_SAMPLES: ReadonlyArray<{ label: string; bpm: number; cadenceRpm: 
 
 export default function LiveTelemetryPanel({ activityType = "Strength & Conditioning" }: { activityType?: string }) {
   const [targetZone, setSelectedTargetZone] = useState<HeartRateZoneNumber>(2);
+  const { online, syncing: offlineSyncing, stats: offlineStats, flushNow } = useOfflineSync();
   const {
     transport,
     connected,
@@ -73,6 +75,26 @@ export default function LiveTelemetryPanel({ activityType = "Strength & Conditio
             {transportLabel}
             {latencyMs !== null && connected ? ` · ${latencyMs}ms` : ""}
           </span>
+          {(!online || offlineStats.totalQueued > 0) && (
+            <span
+              className={!online ? "sh-status-badge tone-terracotta" : "sh-status-badge tone-honey"}
+              data-testid="offline-sync-badge"
+            >
+              {!online ? "Offline · " : ""}
+              SQLite Queue: {offlineStats.totalQueued} pending
+            </span>
+          )}
+          {online && offlineStats.totalQueued > 0 && (
+            <button
+              type="button"
+              className="secondary-button compact-log-btn"
+              data-testid="offline-sync-flush-btn"
+              disabled={offlineSyncing}
+              onClick={() => void flushNow()}
+            >
+              {offlineSyncing ? "Syncing..." : "Sync queue ↻"}
+            </button>
+          )}
           {!connected ? (
             <button
               type="button"
