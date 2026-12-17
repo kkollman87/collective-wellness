@@ -1,5 +1,10 @@
 import { generateWorkoutSplit, type WorkoutSplitInput } from "./engine";
-import { normalizeTargetZone } from "./onboarding-profile";
+import {
+  normalizeTargetZone,
+  type FitnessEquipment,
+  type FitnessModality,
+  type WorkoutRoutinePreset,
+} from "./onboarding-profile";
 
 export type ExerciseCategory = "dumbbell" | "bench" | "cardio" | "bodyweight";
 export type LoadMode = "per_dumbbell" | "single_dumbbell" | "total_load" | "bodyweight" | "cardio";
@@ -821,20 +826,93 @@ export function recommendNextProgression(exercise: WorkoutExercise, nextWeek = 2
   };
 }
 
+const ROUTINE_PRESET_TITLES: Record<WorkoutRoutinePreset, readonly string[]> = {
+  "Balanced Split": [],
+  "Push / Pull / Legs": [
+    "Push Strength (Chest, Shoulders & Triceps)",
+    "Pull Strength (Back, Rear Delts & Biceps)",
+    "Legs & Core Power",
+    "Upper Push / Pull Hypertrophy",
+    "Lower Posterior Chain & Conditioning",
+  ],
+  "Upper / Lower": [
+    "Upper Body Strength",
+    "Lower Body Power & Glutes",
+    "Upper Body Hypertrophy & Core",
+    "Lower Body Posterior Chain & Mobility",
+    "Full-Body Athletic Finisher",
+  ],
+  "Full Body Circuit": [
+    "Full-Body Compound Circuit A",
+    "Full-Body Metabolic Circuit B",
+    "Full-Body Strength & Core Circuit C",
+    "Full-Body Conditioning & Mobility D",
+    "Full-Body Endurance Finisher E",
+  ],
+  "Athletic Conditioning": [
+    "Explosive Strength & Zone 2 Engine",
+    "Lower-Body Power & Tempo Conditioning",
+    "Upper Pull, Core & HIIT Intervals",
+    "Hybrid Strength & Aerobic Capacity",
+    "Active Mobility & Recovery Conditioning",
+  ],
+};
+
+function resolveEquipmentAwareCatalog(
+  catalog: CatalogExercise,
+  bodyweightOnly: boolean,
+): CatalogExercise {
+  if (!bodyweightOnly || catalog.category === "bodyweight" || catalog.category === "cardio") {
+    return catalog;
+  }
+  for (const subId of catalog.substitutes) {
+    const sub = catalogById.get(subId);
+    if (sub && (sub.category === "bodyweight" || sub.category === "cardio")) {
+      return sub;
+    }
+  }
+  if (catalog.targetZone === "Chest" || catalog.targetZone === "Shoulders" || catalog.targetZone === "Upper arms") {
+    return catalogById.get("push-up-tempo") ?? catalog;
+  }
+  if (catalog.targetZone === "Core" || catalog.targetZone === "Waist") {
+    return catalogById.get("plank-reach-core") ?? catalog;
+  }
+  return catalogById.get("mobility-flow-circuit") ?? catalog;
+}
+
 export function buildWorkoutProgram(input: {
   frequency: number;
   targetMuscles: string[];
   experience?: ExperienceLevel;
   week?: number;
+  primaryModality?: FitnessModality;
+  equipment?: readonly FitnessEquipment[];
+  routinePreset?: WorkoutRoutinePreset;
 }): { days: WorkoutDayPlan[]; volume: DayVolumeSummary } {
   const experience: ExperienceLevel = input.experience ?? "Intermediate";
   const week = Math.min(5, Math.max(1, Math.round(Number.isFinite(input.week ?? 1) ? (input.week ?? 1) : 1)));
+  const primaryModality = input.primaryModality ?? "Strength & Hypertrophy";
+  const routinePreset = input.routinePreset ?? "Balanced Split";
+  const equipmentList = input.equipment ?? [];
+  const hasWeightedEquipment =
+    equipmentList.length === 0 ||
+    equipmentList.some((item) =>
+      item === "Dumbbells" ||
+      item === "Adjustable Bench" ||
+      item === "Barbell & Rack" ||
+      item === "Kettlebells",
+    );
+  const bodyweightOnly =
+    primaryModality === "Calisthenics & Bodyweight" ||
+    (equipmentList.length > 0 && !hasWeightedEquipment);
+
   const split = generateWorkoutSplit({
     frequency: input.frequency,
     targetMuscles: input.targetMuscles,
     experience,
   });
   const templates = SPLIT_TEMPLATES[split.days.length] ?? SPLIT_TEMPLATES[3];
+  const presetTitles = ROUTINE_PRESET_TITLES[routinePreset] ?? [];
   const cardioRotation = ["zone2-incline-walk", "tempo-cycling-ride", "hiit-rowing-intervals"] as const;
 
   const days: WorkoutDayPlan[] = split.days.map((day, index) => {
@@ -847,27 +925,62 @@ export function buildWorkoutProgram(input: {
 
     // Ensure balanced dumbbell + bench + cardio structure across 2-to-5-day splits.
     if (index === 0 && !selectedIds.has("flat-bench-press") && !selectedIds.has("incline-db-bench-press")) {
-      selectedIds.add("incline-db-bench-press");
+      selectedIds.add(bodyweightOnly ? "push-up-tempo" : "incline-db-bench-press");
     }
     if (selectedIds.size < 2) {
-      selectedIds.add(index % 2 === 0 ? "db-goblet-squat" : "db-bench-supported-row");
+      selectedIds.add(
+        bodyweightOnly
+          ? index % 2 === 0
+            ? "plank-reach-core"
+            : "mobility-flow-circuit"
+          : index % 2 === 0
+            ? "db-goblet-squat"
+            : "db-bench-supported-row",
+      );
     }
 
-    // Attach a cardio progression block on conditioning/finisher days (or every day in 2-3 day splits).
-    const includeCardio = split.days.length <= 3 || index === split.days.length - 1 || index === 3;
+    if (primaryModality === "Mobility & Core Flow") {
+      selectedIds.add("mobility-flow-circuit");
+      selectedIds.add("plank-reach-core");
+    }
+
+    // Attach a cardio progression block on conditioning/finisher days (or every day for Endurance / Hybrid / 2-3 day splits).
+    const includeCardio =
+      primaryModality === "Endurance & Cardio" ||
+      primaryModality === "Hybrid Strength & Conditioning" ||
+      routinePreset === "Athletic Conditioning" ||
+      split.days.length <= 3 ||
+      index === split.days.length - 1 ||
+      index === 3;
     if (includeCardio) {
       selectedIds.add(cardioRotation[index % cardioRotation.length]);
     }
 
+    const seenExerciseIds = new Set<string>();
     const exercises = [...selectedIds]
       .map((id) => catalogById.get(id))
       .filter((item): item is CatalogExercise => Boolean(item))
-      .map((catalog) => applyCycleProgression(catalog, week, experience));
+      .map((catalog) => resolveEquipmentAwareCatalog(catalog, bodyweightOnly))
+      .filter((catalog) => {
+        if (seenExerciseIds.has(catalog.id)) return false;
+        seenExerciseIds.add(catalog.id);
+        return true;
+      })
+      .map((catalog) => {
+        const progressed = applyCycleProgression(catalog, week, experience);
+        if (progressed.category === "cardio" && primaryModality === "Endurance & Cardio") {
+          return {
+            ...progressed,
+            durationMinutes: Math.min(60, progressed.durationMinutes + 8),
+          };
+        }
+        return progressed;
+      });
 
     return {
       day: day.day,
       dayKey: `day-${day.day}`,
-      title: templates[index] ?? day.title,
+      title: presetTitles[index] ?? templates[index] ?? day.title,
       focusAreas: day.focusAreas,
       experience,
       week,

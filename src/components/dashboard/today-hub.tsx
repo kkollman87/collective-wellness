@@ -377,6 +377,7 @@ export default function TodayHub() {
   const effectiveProfile = latestProfile ?? hydratedProfile;
   const workoutDays = effectiveProfile.workoutDays;
   const targetZones = effectiveProfile.targetZones;
+  const fitnessGoals = effectiveProfile.fitnessGoals;
   const dietPlan = effectiveProfile.dietPlan;
   const fastingWindow = effectiveProfile.fastingWindow;
   const dailyHabits: HabitBaselineKey[] =
@@ -748,6 +749,9 @@ export default function TodayHub() {
             </span>
             <h2>{todayTheme.title}</h2>
             <p>{todayFocusLine}</p>
+            <small className="today-fitness-goal-line" data-testid="today-fitness-modality-badge">
+              {fitnessGoals.routinePreset} · {fitnessGoals.primaryModality}
+            </small>
           </div>
 
           <HorizontalProgressBar

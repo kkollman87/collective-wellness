@@ -8,6 +8,8 @@ import {
   defaultActiveDietDays,
   DIET_STYLES,
   FASTING_WINDOWS,
+  FITNESS_EQUIPMENT_OPTIONS,
+  FITNESS_MODALITIES,
   GROCERY_BUDGETS,
   GROCERY_STORE_OPTIONS,
   HABIT_BASELINE_KEYS,
@@ -20,13 +22,17 @@ import {
   TIMEZONE_OPTIONS,
   WEEKDAY_KEYS,
   WORKOUT_DAY_OPTIONS,
+  WORKOUT_ROUTINE_PRESETS,
   workoutIndicesFor,
   type DietStyle,
+  type FitnessEquipment,
+  type FitnessModality,
   type GroceryBudget,
   type HabitBaselineKey,
   type OnboardingProfile,
   type OnboardingProfileInput,
   type WeekdayKey,
+  type WorkoutRoutinePreset,
 } from "../../lib/onboarding-profile";
 
 import {
@@ -90,6 +96,21 @@ export default function QuestionnaireEngine({
     return () => {
       mountedRef.current = false;
     };
+  }, []);
+
+  // Keep editable questionnaire synchronized when fitness preferences change in-app (e.g., from /fitness).
+  useEffect(() => {
+    const handleExternalProfileUpdate = (event: Event) => {
+      if (dirtyRef.current) return;
+      const detail = (event as CustomEvent<OnboardingProfile>).detail;
+      if (detail && typeof detail === "object") {
+        const normalized = normalizeOnboardingProfile(detail);
+        latestProfileRef.current = normalized;
+        setProfile(normalized);
+      }
+    };
+    window.addEventListener("collective-wellness:profile-updated", handleExternalProfileUpdate);
+    return () => window.removeEventListener("collective-wellness:profile-updated", handleExternalProfileUpdate);
   }, []);
 
   const applyHydratedProfile = useCallback((next: Profile) => {
@@ -474,7 +495,7 @@ export default function QuestionnaireEngine({
       </section>
 
       <section className="onboarding-group">
-        <p className="eyebrow">MOVEMENT</p>
+        <p className="eyebrow">MOVEMENT &amp; FITNESS GOALS</p>
         <h2>How many days a week would you like to work out?</h2>
         <div className="frequency-options" role="group" aria-label="Weekly workout days">
           {WORKOUT_DAY_OPTIONS.map((days) => (
@@ -496,6 +517,91 @@ export default function QuestionnaireEngine({
               <small>{workoutIndices.includes(index) ? "Workout" : "Recovery"}</small>
             </div>
           ))}
+        </div>
+
+        <div className="onboarding-fitness-subblock" data-testid="onboarding-fitness-goals">
+          <p className="eyebrow">PRIMARY MODALITY</p>
+          <div className="frequency-options" role="group" aria-label="Primary fitness modality">
+            {FITNESS_MODALITIES.map((modality: FitnessModality) => {
+              const selected = profile.fitnessGoals.primaryModality === modality;
+              const slug = modality.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+              return (
+                <button
+                  key={modality}
+                  type="button"
+                  aria-pressed={selected}
+                  className={selected ? "frequency-option selected" : "frequency-option"}
+                  data-testid={`onboarding-modality-${slug}`}
+                  onClick={() =>
+                    updateProfile((current) => ({
+                      ...current,
+                      fitnessGoals: { ...current.fitnessGoals, primaryModality: modality },
+                    }))
+                  }
+                >
+                  {modality}
+                </button>
+              );
+            })}
+          </div>
+
+          <p className="eyebrow">ROUTINE STYLE</p>
+          <div className="frequency-options" role="group" aria-label="Workout routine style">
+            {WORKOUT_ROUTINE_PRESETS.map((preset: WorkoutRoutinePreset) => {
+              const selected = profile.fitnessGoals.routinePreset === preset;
+              const slug = preset.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  aria-pressed={selected}
+                  className={selected ? "frequency-option selected" : "frequency-option"}
+                  data-testid={`onboarding-routine-${slug}`}
+                  onClick={() =>
+                    updateProfile((current) => ({
+                      ...current,
+                      fitnessGoals: { ...current.fitnessGoals, routinePreset: preset },
+                    }))
+                  }
+                >
+                  {preset}
+                </button>
+              );
+            })}
+          </div>
+
+          <p className="eyebrow">AVAILABLE EQUIPMENT</p>
+          <div className="choice-grid" role="group" aria-label="Fitness equipment">
+            {FITNESS_EQUIPMENT_OPTIONS.map((item: FitnessEquipment) => {
+              const checked = profile.fitnessGoals.equipment.includes(item);
+              const slug = item.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+              return (
+                <label key={item} className="choice-chip">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    data-testid={`onboarding-equipment-${slug}`}
+                    onChange={() =>
+                      updateProfile((current) => {
+                        const existing = current.fitnessGoals.equipment;
+                        const nextEquip = existing.includes(item)
+                          ? existing.filter((entry) => entry !== item)
+                          : [...existing, item];
+                        return {
+                          ...current,
+                          fitnessGoals: {
+                            ...current.fitnessGoals,
+                            equipment: nextEquip.length > 0 ? nextEquip : ["Bodyweight Only"],
+                          },
+                        };
+                      })
+                    }
+                  />
+                  {item}
+                </label>
+              );
+            })}
+          </div>
         </div>
       </section>
 

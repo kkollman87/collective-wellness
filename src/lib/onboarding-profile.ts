@@ -2,6 +2,47 @@ export const ONBOARDING_PROFILE_KEY = "collective-wellness:onboarding-profile";
 export const FASTING_WINDOWS = ["Standard", "12:12", "14:10", "16:8", "18:6", "20:4", "OMAD", "Custom"] as const;
 export const WORKOUT_DAY_OPTIONS = [2, 3, 4, 5] as const;
 
+export const FITNESS_MODALITIES = [
+  "Strength & Hypertrophy",
+  "Hybrid Strength & Conditioning",
+  "Calisthenics & Bodyweight",
+  "Endurance & Cardio",
+  "Mobility & Core Flow",
+] as const;
+export type FitnessModality = (typeof FITNESS_MODALITIES)[number];
+
+export const FITNESS_EQUIPMENT_OPTIONS = [
+  "Dumbbells",
+  "Adjustable Bench",
+  "Barbell & Rack",
+  "Bodyweight Only",
+  "Kettlebells",
+  "Resistance Bands",
+  "Cardio Machine / Track",
+] as const;
+export type FitnessEquipment = (typeof FITNESS_EQUIPMENT_OPTIONS)[number];
+
+export const WORKOUT_ROUTINE_PRESETS = [
+  "Balanced Split",
+  "Push / Pull / Legs",
+  "Upper / Lower",
+  "Full Body Circuit",
+  "Athletic Conditioning",
+] as const;
+export type WorkoutRoutinePreset = (typeof WORKOUT_ROUTINE_PRESETS)[number];
+
+export type FitnessGoalConfig = {
+  primaryModality: FitnessModality;
+  equipment: FitnessEquipment[];
+  routinePreset: WorkoutRoutinePreset;
+};
+
+export const DEFAULT_FITNESS_GOALS: FitnessGoalConfig = {
+  primaryModality: "Strength & Hypertrophy",
+  equipment: ["Dumbbells", "Adjustable Bench"],
+  routinePreset: "Balanced Split",
+};
+
 export const DIET_STYLES = [
   "Intermittent Fasting",
   "Mediterranean",
@@ -74,6 +115,7 @@ export type HabitBaselines = {
 export type OnboardingProfile = {
   workoutDays: number;
   targetZones: string[];
+  fitnessGoals: FitnessGoalConfig;
   hardware: string[];
   fastingWindow: string;
   dietPlan: DietPlanConfig;
@@ -83,7 +125,8 @@ export type OnboardingProfile = {
   habitBaselines: HabitBaselines;
 };
 
-export type OnboardingProfileInput = Partial<Omit<OnboardingProfile, "habitBaselines" | "dietPlan">> & {
+export type OnboardingProfileInput = Partial<Omit<OnboardingProfile, "habitBaselines" | "dietPlan" | "fitnessGoals">> & {
+  fitnessGoals?: Partial<FitnessGoalConfig> | null;
   dietPlan?: Partial<DietPlanConfig> | null;
   habitBaselines?: Partial<HabitBaselines> | null;
   meditationAlarm?: string;
@@ -298,6 +341,50 @@ export function normalizeDietPlan(
   };
 }
 
+const modalityAliases: Record<string, FitnessModality> = Object.fromEntries(
+  FITNESS_MODALITIES.map((item) => [item.toLowerCase(), item]),
+);
+
+const equipmentAliases: Record<string, FitnessEquipment> = Object.fromEntries(
+  FITNESS_EQUIPMENT_OPTIONS.map((item) => [item.toLowerCase(), item]),
+);
+
+const routinePresetAliases: Record<string, WorkoutRoutinePreset> = Object.fromEntries(
+  WORKOUT_ROUTINE_PRESETS.map((item) => [item.toLowerCase(), item]),
+);
+
+export function normalizeFitnessGoals(value: Partial<FitnessGoalConfig> | null | undefined): FitnessGoalConfig {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const primaryModality: FitnessModality =
+    typeof source.primaryModality === "string" && source.primaryModality.trim().toLowerCase() in modalityAliases
+      ? modalityAliases[source.primaryModality.trim().toLowerCase()]
+      : DEFAULT_FITNESS_GOALS.primaryModality;
+
+  const routinePreset: WorkoutRoutinePreset =
+    typeof source.routinePreset === "string" && source.routinePreset.trim().toLowerCase() in routinePresetAliases
+      ? routinePresetAliases[source.routinePreset.trim().toLowerCase()]
+      : DEFAULT_FITNESS_GOALS.routinePreset;
+
+  const equipment: FitnessEquipment[] = [];
+  if (Array.isArray(source.equipment)) {
+    const seen = new Set<FitnessEquipment>();
+    for (const rawItem of source.equipment) {
+      if (typeof rawItem !== "string") continue;
+      const canonical = equipmentAliases[rawItem.trim().toLowerCase()];
+      if (canonical && !seen.has(canonical)) {
+        seen.add(canonical);
+        equipment.push(canonical);
+      }
+    }
+  }
+
+  return {
+    primaryModality,
+    equipment: equipment.length > 0 ? equipment : [...DEFAULT_FITNESS_GOALS.equipment],
+    routinePreset,
+  };
+}
+
 export function normalizeOnboardingProfile(value: OnboardingProfileInput | null | undefined): OnboardingProfile {
   const workoutDays = WORKOUT_DAY_OPTIONS.includes(Number(value?.workoutDays) as (typeof WORKOUT_DAY_OPTIONS)[number])
     ? Number(value?.workoutDays)
@@ -305,6 +392,7 @@ export function normalizeOnboardingProfile(value: OnboardingProfileInput | null 
   const targetZones = [...new Set((Array.isArray(value?.targetZones) ? value.targetZones : [])
     .map((zone) => normalizeTargetZone(String(zone)))
     .filter((zone): zone is string => Boolean(zone)))];
+  const fitnessGoals = normalizeFitnessGoals(value?.fitnessGoals);
   const hardware = [...new Set((Array.isArray(value?.hardware) ? value.hardware : [])
     .map((device) => normalizeHardware(String(device)))
     .filter((device): device is string => Boolean(device)))];
@@ -320,7 +408,7 @@ export function normalizeOnboardingProfile(value: OnboardingProfileInput | null 
     careerModule: value?.careerModule,
     timezone: value?.timezone,
   });
-  return { workoutDays, targetZones, hardware, fastingWindow, dietPlan, location, groceryBudget, groceryStores, habitBaselines };
+  return { workoutDays, targetZones, fitnessGoals, hardware, fastingWindow, dietPlan, location, groceryBudget, groceryStores, habitBaselines };
 }
 
 export function validateOnboardingProfileInput(
@@ -375,6 +463,27 @@ export function validateOnboardingProfileInput(
   if (raw.targetZones !== undefined) {
     if (!Array.isArray(raw.targetZones) || raw.targetZones.length > 24 || raw.targetZones.some((item) => typeof item !== "string")) {
       return { ok: false, error: "Invalid target zones." };
+    }
+  }
+  if (raw.fitnessGoals !== undefined && raw.fitnessGoals !== null) {
+    if (typeof raw.fitnessGoals !== "object" || Array.isArray(raw.fitnessGoals)) {
+      return { ok: false, error: "Invalid fitness goals." };
+    }
+    const fg = raw.fitnessGoals as Record<string, unknown>;
+    if (fg.primaryModality !== undefined && (typeof fg.primaryModality !== "string" || !(fg.primaryModality.trim().toLowerCase() in modalityAliases))) {
+      return { ok: false, error: "Invalid primary fitness modality." };
+    }
+    if (fg.routinePreset !== undefined && (typeof fg.routinePreset !== "string" || !(fg.routinePreset.trim().toLowerCase() in routinePresetAliases))) {
+      return { ok: false, error: "Invalid workout routine preset." };
+    }
+    if (fg.equipment !== undefined) {
+      if (
+        !Array.isArray(fg.equipment) ||
+        fg.equipment.length > FITNESS_EQUIPMENT_OPTIONS.length ||
+        fg.equipment.some((item) => typeof item !== "string" || !(item.trim().toLowerCase() in equipmentAliases))
+      ) {
+        return { ok: false, error: "Invalid fitness equipment selection." };
+      }
     }
   }
   if (raw.hardware !== undefined) {

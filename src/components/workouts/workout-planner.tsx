@@ -33,11 +33,23 @@ import {
   type UserWorkoutAnalytics,
 } from "../../lib/exercise-guides";
 import {
+  DEFAULT_FITNESS_GOALS,
+  FITNESS_EQUIPMENT_OPTIONS,
+  FITNESS_MODALITIES,
   loadOnboardingProfile,
+  normalizeFitnessGoals,
   normalizeOnboardingProfile,
+  saveOnboardingProfile,
+  TARGET_ZONES,
+  WORKOUT_ROUTINE_PRESETS,
+  type FitnessEquipment,
+  type FitnessGoalConfig,
+  type FitnessModality,
   type OnboardingProfile,
   type OnboardingProfileInput,
+  type WorkoutRoutinePreset,
 } from "../../lib/onboarding-profile";
+import { useQuestionnaire } from "../../lib/questionnaire-provider";
 import {
   buildWorkoutProgram,
   calculateDayVolume,
@@ -56,7 +68,7 @@ import { dispatchWorkoutAnalyticsUpdated } from "../../lib/realtime-analytics";
 
 const EXPERIENCES: readonly ExperienceLevel[] = ["Beginner", "Intermediate", "Advanced"];
 const CARDIO_ZONES: readonly CardioZone[] = ["Zone 2", "Tempo", "HIIT"];
-const SPLIT_FREQUENCIES = [3, 4, 5] as const;
+const SPLIT_FREQUENCIES = [2, 3, 4, 5] as const;
 
 function loadModeHint(exercise: WorkoutExercise): string {
   if (exercise.loadMode === "per_dumbbell") return "per dumbbell (×2)";
@@ -84,6 +96,7 @@ function resolveExerciseSets(exercise: WorkoutExercise): LoggedSet[] {
 
 export default function WorkoutPlanner() {
   const { user, ready } = useAuth();
+  const { openQuestionnaire } = useQuestionnaire();
   const userScope = user?.id ?? user?.email ?? null;
   const [today, setToday] = useState(() => getLocalCalendarDate());
   const [cycleStartDate, setCycleStartDate] = useState<string>(() => getLocalCalendarDate().dateKey);
@@ -97,6 +110,9 @@ export default function WorkoutPlanner() {
   });
   const [experience, setExperience] = useState<ExperienceLevel>("Intermediate");
   const [targetMuscles, setTargetMuscles] = useState<string[]>(["Chest", "Back", "Thighs", "Core"]);
+  const [fitnessGoals, setFitnessGoals] = useState<FitnessGoalConfig>(() => ({ ...DEFAULT_FITNESS_GOALS }));
+  const [syncNotice, setSyncNotice] = useState<string>("");
+  const [syncWarning, setSyncWarning] = useState<boolean>(false);
   const [connectedWearables, setConnectedWearables] = useState<string[]>([]);
   const [serverActivities, setServerActivities] = useState<LoggedActivity[]>([]);
   const [bodyComp, setBodyComp] = useState<BodyCompositionRecord | null>(null);
@@ -139,6 +155,7 @@ export default function WorkoutPlanner() {
       nextExp: ExperienceLevel,
       nextMuscles: string[],
       nextBodyComp: BodyCompositionRecord | null = null,
+      nextFitnessGoals: FitnessGoalConfig = DEFAULT_FITNESS_GOALS,
     ) => {
       const baseZones = nextMuscles.length > 0 ? nextMuscles : ["Chest", "Back", "Thighs", "Core"];
       const tailoredZones = tailorTargetZonesForBodyComp(baseZones, nextBodyComp);
@@ -147,6 +164,9 @@ export default function WorkoutPlanner() {
         targetMuscles: tailoredZones,
         experience: nextExp,
         week: nextWeek,
+        primaryModality: nextFitnessGoals.primaryModality,
+        equipment: nextFitnessGoals.equipment,
+        routinePreset: nextFitnessGoals.routinePreset,
       });
       const tailoredDays = applyBodyCompTailoringToProgram(built.days, nextBodyComp);
       daysRef.current = tailoredDays;
@@ -171,10 +191,12 @@ export default function WorkoutPlanner() {
       const normalized = normalizeOnboardingProfile(detail);
       const nextFreq = [2, 3, 4, 5].includes(normalized.workoutDays) ? normalized.workoutDays : frequency;
       const nextZones = normalized.targetZones.length > 0 ? normalized.targetZones : targetMuscles;
+      const nextGoals = normalized.fitnessGoals;
       setFrequency(nextFreq);
       setTargetMuscles(nextZones);
+      setFitnessGoals(nextGoals);
       setConnectedWearables(normalized.hardware);
-      rebuildProgram(nextFreq, week, experience, nextZones, bodyComp);
+      rebuildProgram(nextFreq, week, experience, nextZones, bodyComp, nextGoals);
     };
     window.addEventListener("collective-wellness:profile-updated", handleProfileUpdated);
     return () => window.removeEventListener("collective-wellness:profile-updated", handleProfileUpdated);
@@ -192,6 +214,7 @@ export default function WorkoutPlanner() {
       const localBodyComp = localBodyCompHistory[0] ?? null;
       let resolvedFreq = [2, 3, 4, 5].includes(localProfile.workoutDays) ? localProfile.workoutDays : 3;
       let resolvedZones = localProfile.targetZones.length > 0 ? localProfile.targetZones : ["Chest", "Back", "Thighs", "Core"];
+      let resolvedGoals = localProfile.fitnessGoals;
       let resolvedWearables = localProfile.hardware;
       let resolvedCycleStart = loadCycleStartDate(localStorage, userScope) ?? currentToday.dateKey;
 
@@ -215,6 +238,7 @@ export default function WorkoutPlanner() {
               const normalized = normalizeOnboardingProfile(settings.onboardingProfile);
               resolvedFreq = [2, 3, 4, 5].includes(normalized.workoutDays) ? normalized.workoutDays : resolvedFreq;
               if (normalized.targetZones.length > 0) resolvedZones = normalized.targetZones;
+              resolvedGoals = normalized.fitnessGoals;
               if (normalized.hardware.length > 0) resolvedWearables = normalized.hardware;
             }
           }
@@ -237,6 +261,8 @@ export default function WorkoutPlanner() {
               frequency?: number;
               week?: number;
               experience?: ExperienceLevel;
+              fitnessGoals?: FitnessGoalConfig;
+              targetZones?: string[];
               days?: WorkoutDayPlan[];
               activities?: LoggedActivity[];
               bodyComposition?: BodyCompositionRecord | null;
@@ -255,7 +281,10 @@ export default function WorkoutPlanner() {
               if (typeof data.frequency === "number") setFrequency(data.frequency);
               setWeek(typeof data.week === "number" ? data.week : resolvedWeek);
               if (data.experience) setExperience(data.experience);
-              setTargetMuscles(resolvedZones);
+              const hydratedGoals = data.fitnessGoals ? normalizeFitnessGoals(data.fitnessGoals) : resolvedGoals;
+              const hydratedZones = Array.isArray(data.targetZones) && data.targetZones.length > 0 ? data.targetZones : resolvedZones;
+              setFitnessGoals(hydratedGoals);
+              setTargetMuscles(hydratedZones);
               setDays(data.days);
               return;
             }
@@ -274,8 +303,9 @@ export default function WorkoutPlanner() {
       setBodyComp(localBodyComp);
       setFrequency(resolvedFreq);
       setWeek(resolvedWeek);
+      setFitnessGoals(resolvedGoals);
       setTargetMuscles(resolvedZones);
-      rebuildProgram(resolvedFreq, resolvedWeek, "Intermediate", resolvedZones, localBodyComp);
+      rebuildProgram(resolvedFreq, resolvedWeek, "Intermediate", resolvedZones, localBodyComp, resolvedGoals);
     }
 
     void hydrate();
@@ -312,6 +342,81 @@ export default function WorkoutPlanner() {
     [days, weeklySchedule.activeWorkoutDayKey],
   );
 
+  const syncFitnessPreferencesTwoWay = useCallback(
+    async (next: {
+      workoutDays: number;
+      targetZones: string[];
+      fitnessGoals: FitnessGoalConfig;
+      weekVal?: number;
+      expVal?: ExperienceLevel;
+    }) => {
+      userEditedRef.current = true;
+      const w = next.weekVal ?? week;
+      const exp = next.expVal ?? experience;
+      setFrequency(next.workoutDays);
+      setTargetMuscles(next.targetZones);
+      setFitnessGoals(next.fitnessGoals);
+      setDayStatus({});
+      setDayStatusWarning({});
+      setSyncWarning(false);
+      rebuildProgram(next.workoutDays, w, exp, next.targetZones, bodyComp, next.fitnessGoals);
+
+      const currentProfile = loadOnboardingProfile(window.localStorage, userScope);
+      const updatedProfile = saveOnboardingProfile(
+        {
+          ...currentProfile,
+          workoutDays: next.workoutDays,
+          targetZones: next.targetZones,
+          fitnessGoals: next.fitnessGoals,
+        },
+        window.localStorage,
+        userScope,
+      );
+      window.dispatchEvent(
+        new CustomEvent<OnboardingProfile>("collective-wellness:profile-updated", { detail: updatedProfile }),
+      );
+
+      if (!userScope) {
+        setSyncNotice("Updated routine & synced with Today Hub and Questionnaire on this device.");
+        return;
+      }
+
+      setSyncNotice("Syncing routine with Today Hub & Questionnaire...");
+      try {
+        const response = await fetch("/api/workouts", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            kind: "fitness_preferences",
+            workoutDays: next.workoutDays,
+            targetZones: next.targetZones,
+            fitnessGoals: next.fitnessGoals,
+            week: w,
+            experience: exp,
+          }),
+        });
+        if (!response.ok) {
+          setSyncWarning(true);
+          setSyncNotice("Routine updated locally. Cloud sync failed — try again.");
+          return;
+        }
+        const data = await response.json() as { onboardingProfile?: OnboardingProfile };
+        if (data.onboardingProfile) {
+          const synced = saveOnboardingProfile(data.onboardingProfile, window.localStorage, userScope);
+          window.dispatchEvent(
+            new CustomEvent<OnboardingProfile>("collective-wellness:profile-updated", { detail: synced }),
+          );
+        }
+        setSyncNotice("Synced with Today Hub, Questionnaire & Neon Postgres ✓");
+      } catch {
+        setSyncWarning(true);
+        setSyncNotice("Routine updated locally. Cloud sync unavailable.");
+      }
+    },
+    [bodyComp, experience, rebuildProgram, userScope, week],
+  );
+
   function handleConfigChange(nextFreq: number, nextWeek: number, nextExp: ExperienceLevel) {
     userEditedRef.current = true;
     setFrequency(nextFreq);
@@ -319,7 +424,31 @@ export default function WorkoutPlanner() {
     setExperience(nextExp);
     setDayStatus({});
     setDayStatusWarning({});
-    rebuildProgram(nextFreq, nextWeek, nextExp, targetMuscles, bodyComp);
+    rebuildProgram(nextFreq, nextWeek, nextExp, targetMuscles, bodyComp, fitnessGoals);
+    if (nextFreq !== frequency) {
+      const currentProfile = loadOnboardingProfile(window.localStorage, userScope);
+      const updatedProfile = saveOnboardingProfile(
+        {
+          ...currentProfile,
+          workoutDays: nextFreq,
+          targetZones: targetMuscles,
+          fitnessGoals,
+        },
+        window.localStorage,
+        userScope,
+      );
+      window.dispatchEvent(
+        new CustomEvent<OnboardingProfile>("collective-wellness:profile-updated", { detail: updatedProfile }),
+      );
+      if (userScope) {
+        void fetch("/api/settings", {
+          method: "PATCH",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ onboardingProfile: updatedProfile }),
+        }).catch(() => undefined);
+      }
+    }
   }
 
   async function handleCycleStartDateChange(nextDateKey: string) {
@@ -333,7 +462,7 @@ export default function WorkoutPlanner() {
     setWeek(nextProgress.currentWeek);
     setDayStatus({});
     setDayStatusWarning({});
-    rebuildProgram(frequency, nextProgress.currentWeek, experience, targetMuscles, bodyComp);
+    rebuildProgram(frequency, nextProgress.currentWeek, experience, targetMuscles, bodyComp, fitnessGoals);
 
     if (!userScope) {
       setCycleStatus("Cycle start saved on this device.");
@@ -632,9 +761,160 @@ export default function WorkoutPlanner() {
           onBodyCompositionApplied={(record) => {
             userEditedRef.current = true;
             setBodyComp(record);
-            rebuildProgram(frequency, week, experience, targetMuscles, record);
+            rebuildProgram(frequency, week, experience, targetMuscles, record, fitnessGoals);
           }}
         />
+
+        {/* Two-Way Fitness Goals & Routine Customizer */}
+        <section
+          className="fitness-routine-sync-card sh-card"
+          aria-label="Customize fitness goals and routine with two-way sync"
+          data-testid="fitness-routine-sync-panel"
+        >
+          <div className="fitness-sync-head">
+            <div>
+              <p className="eyebrow">CUSTOMIZE ROUTINE · TWO-WAY SYNC</p>
+              <h2>Switch modality, routine, muscle focus &amp; equipment</h2>
+              <p className="group-hint">
+                Any adjustment here syncs live to your Today Hub, Neon Postgres profile, and editable onboarding questionnaire.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="secondary-button"
+              data-testid="fitness-open-questionnaire-btn"
+              onClick={openQuestionnaire}
+            >
+              Edit full quiz ↗
+            </button>
+          </div>
+
+          <div className="fitness-sync-selects">
+            <label className="fasting-picker">
+              Primary modality
+              <select
+                aria-label="Primary fitness modality"
+                data-testid="fitness-modality-select"
+                value={fitnessGoals.primaryModality}
+                onChange={(event) => {
+                  const nextGoals: FitnessGoalConfig = {
+                    ...fitnessGoals,
+                    primaryModality: event.target.value as FitnessModality,
+                  };
+                  void syncFitnessPreferencesTwoWay({
+                    workoutDays: frequency,
+                    targetZones: targetMuscles,
+                    fitnessGoals: nextGoals,
+                  });
+                }}
+              >
+                {FITNESS_MODALITIES.map((mod) => (
+                  <option key={mod} value={mod}>{mod}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="fasting-picker">
+              Routine style
+              <select
+                aria-label="Workout routine style"
+                data-testid="fitness-routine-select"
+                value={fitnessGoals.routinePreset}
+                onChange={(event) => {
+                  const nextGoals: FitnessGoalConfig = {
+                    ...fitnessGoals,
+                    routinePreset: event.target.value as WorkoutRoutinePreset,
+                  };
+                  void syncFitnessPreferencesTwoWay({
+                    workoutDays: frequency,
+                    targetZones: targetMuscles,
+                    fitnessGoals: nextGoals,
+                  });
+                }}
+              >
+                {WORKOUT_ROUTINE_PRESETS.map((preset) => (
+                  <option key={preset} value={preset}>{preset}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div className="fitness-sync-chip-group">
+            <span className="fitness-sync-chip-label">Target muscle groups ({targetMuscles.length} active):</span>
+            <div className="fitness-sync-chips" role="group" aria-label="In-app target muscle groups">
+              {TARGET_ZONES.map((zone) => {
+                const active = targetMuscles.includes(zone);
+                const slug = zone.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+                return (
+                  <button
+                    key={zone}
+                    type="button"
+                    aria-pressed={active}
+                    className={active ? "fitness-sync-chip selected" : "fitness-sync-chip"}
+                    data-testid={`fitness-zone-chip-${slug}`}
+                    onClick={() => {
+                      const nextZones = active
+                        ? targetMuscles.filter((z) => z !== zone)
+                        : [...targetMuscles, zone];
+                      const safeZones = nextZones.length > 0 ? nextZones : ["Full-body mobility"];
+                      void syncFitnessPreferencesTwoWay({
+                        workoutDays: frequency,
+                        targetZones: safeZones,
+                        fitnessGoals,
+                      });
+                    }}
+                  >
+                    {zone}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="fitness-sync-chip-group">
+            <span className="fitness-sync-chip-label">Available equipment:</span>
+            <div className="fitness-sync-chips" role="group" aria-label="In-app fitness equipment">
+              {FITNESS_EQUIPMENT_OPTIONS.map((item: FitnessEquipment) => {
+                const active = fitnessGoals.equipment.includes(item);
+                const slug = item.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    aria-pressed={active}
+                    className={active ? "fitness-sync-chip selected" : "fitness-sync-chip"}
+                    data-testid={`fitness-equipment-chip-${slug}`}
+                    onClick={() => {
+                      const nextEquip = active
+                        ? fitnessGoals.equipment.filter((entry) => entry !== item)
+                        : [...fitnessGoals.equipment, item];
+                      const safeEquip: FitnessEquipment[] =
+                        nextEquip.length > 0 ? nextEquip : ["Bodyweight Only"];
+                      void syncFitnessPreferencesTwoWay({
+                        workoutDays: frequency,
+                        targetZones: targetMuscles,
+                        fitnessGoals: { ...fitnessGoals, equipment: safeEquip },
+                      });
+                    }}
+                  >
+                    {item}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {syncNotice && (
+            <p
+              className={syncWarning ? "save-warning" : "save-confirmation"}
+              role="status"
+              aria-live="polite"
+              data-testid="fitness-sync-status"
+            >
+              {syncNotice}
+            </p>
+          )}
+        </section>
 
         <div className="workout-controls">
           <div>

@@ -7,7 +7,10 @@ import {
   parseJsonObject,
 } from "../../../lib/api-error";
 import { sql } from "../../../lib/db";
-import { normalizeOnboardingProfile } from "../../../lib/onboarding-profile";
+import {
+  normalizeOnboardingProfile,
+  validateOnboardingProfileInput,
+} from "../../../lib/onboarding-profile";
 import { SESSION_COOKIE, verifySessionToken } from "../../../lib/session";
 import {
   computeDailyWearableActivityMetrics,
@@ -44,6 +47,14 @@ const VALID_EXPERIENCES: readonly ExperienceLevel[] = ["Beginner", "Intermediate
 const VALID_CATEGORIES: readonly ExerciseCategory[] = ["dumbbell", "bench", "cardio", "bodyweight"];
 const VALID_LOAD_MODES: readonly LoadMode[] = ["per_dumbbell", "single_dumbbell", "total_load", "bodyweight", "cardio"];
 const VALID_CARDIO_ZONES: readonly CardioZone[] = ["Zone 2", "Tempo", "HIIT"];
+
+const withUserSettingsSchemaHeal = createSchemaHealer(async () => {
+  await sql`ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS onboarding_profile JSONB`;
+  await sql`ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS workout_days SMALLINT`;
+  await sql`ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS target_zones TEXT[] NOT NULL DEFAULT '{}'`;
+  await sql`ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS profile_version INTEGER NOT NULL DEFAULT 0`;
+  await sql`ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`;
+});
 
 const withWorkoutSchemaHeal = createSchemaHealer(async () => {
   await sql`CREATE TABLE IF NOT EXISTS workout_logs (
@@ -263,6 +274,9 @@ export async function GET(request: Request) {
     targetMuscles: effectiveTargetZones,
     experience,
     week,
+    primaryModality: profile.fitnessGoals.primaryModality,
+    equipment: profile.fitnessGoals.equipment,
+    routinePreset: profile.fitnessGoals.routinePreset,
   });
   const tailoredDays = applyBodyCompTailoringToProgram(rawProgram.days, latestBodyComposition);
 
@@ -286,6 +300,8 @@ export async function GET(request: Request) {
       frequency,
       week,
       experience,
+      fitnessGoals: profile.fitnessGoals,
+      targetZones: baseTargetZones,
       days: mergedDays,
       volume: calculateProgramVolume(mergedDays),
       activities,
@@ -347,7 +363,119 @@ async function saveWorkout(request: Request) {
       weightKg?: unknown;
       heightInches?: unknown;
       bodyFatPercent?: unknown;
+      workoutDays?: unknown;
+      targetZones?: unknown;
+      fitnessGoals?: unknown;
+      primaryModality?: unknown;
+      equipment?: unknown;
+      routinePreset?: unknown;
     };
+
+  if (body.kind === "fitness_preferences") {
+    let existingRaw: Record<string, unknown> | null | undefined;
+    try {
+      const existingRows = await sql`SELECT onboarding_profile FROM user_settings WHERE user_id = ${userId} LIMIT 1`;
+      existingRaw = (existingRows[0] as { onboarding_profile?: Record<string, unknown> | null } | undefined)?.onboarding_profile;
+    } catch (error) {
+      if (!isSchemaDriftError(error)) throw error;
+    }
+    const currentProfile = normalizeOnboardingProfile(existingRaw);
+
+    const incomingFg =
+      body.fitnessGoals && typeof body.fitnessGoals === "object" && !Array.isArray(body.fitnessGoals)
+        ? (body.fitnessGoals as Record<string, unknown>)
+        : {};
+
+    const candidateProfile = {
+      ...currentProfile,
+      workoutDays: body.workoutDays !== undefined ? body.workoutDays : currentProfile.workoutDays,
+      targetZones: body.targetZones !== undefined ? body.targetZones : currentProfile.targetZones,
+      fitnessGoals: {
+        primaryModality:
+          body.primaryModality !== undefined
+            ? body.primaryModality
+            : incomingFg.primaryModality !== undefined
+              ? incomingFg.primaryModality
+              : currentProfile.fitnessGoals.primaryModality,
+        equipment:
+          body.equipment !== undefined
+            ? body.equipment
+            : incomingFg.equipment !== undefined
+              ? incomingFg.equipment
+              : currentProfile.fitnessGoals.equipment,
+        routinePreset:
+          body.routinePreset !== undefined
+            ? body.routinePreset
+            : incomingFg.routinePreset !== undefined
+              ? incomingFg.routinePreset
+              : currentProfile.fitnessGoals.routinePreset,
+      },
+    };
+
+    const validatedProfile = validateOnboardingProfileInput(candidateProfile);
+    if (!validatedProfile.ok) {
+      return Response.json({ error: validatedProfile.error }, { status: 400, headers: NO_STORE_HEADERS });
+    }
+
+    const savedProfile = validatedProfile.profile;
+    const profileJson = JSON.stringify(savedProfile);
+
+    await withUserSettingsSchemaHeal(
+      () => sql`INSERT INTO user_settings (
+          user_id,
+          onboarding_profile,
+          workout_days,
+          target_zones,
+          profile_version,
+          updated_at
+        )
+        VALUES (
+          ${userId},
+          ${profileJson}::jsonb,
+          ${savedProfile.workoutDays},
+          ${savedProfile.targetZones},
+          1,
+          NOW()
+        )
+        ON CONFLICT (user_id) DO UPDATE SET
+          onboarding_profile = EXCLUDED.onboarding_profile,
+          workout_days = EXCLUDED.workout_days,
+          target_zones = EXCLUDED.target_zones,
+          profile_version = COALESCE(user_settings.profile_version, 0) + 1,
+          updated_at = NOW()`,
+    );
+
+    const weekVal = Number.isInteger(Number(body.week)) && Number(body.week) >= 1 && Number(body.week) <= 5
+      ? Number(body.week)
+      : 1;
+    const expVal: ExperienceLevel =
+      typeof body.experience === "string" && VALID_EXPERIENCES.includes(body.experience as ExperienceLevel)
+        ? (body.experience as ExperienceLevel)
+        : "Intermediate";
+
+    const built = buildWorkoutProgram({
+      frequency: savedProfile.workoutDays,
+      targetMuscles: savedProfile.targetZones.length > 0 ? savedProfile.targetZones : ["Chest", "Back", "Thighs", "Core"],
+      experience: expVal,
+      week: weekVal,
+      primaryModality: savedProfile.fitnessGoals.primaryModality,
+      equipment: savedProfile.fitnessGoals.equipment,
+      routinePreset: savedProfile.fitnessGoals.routinePreset,
+    });
+
+    return Response.json(
+      {
+        ok: true,
+        onboardingProfile: savedProfile,
+        fitnessGoals: savedProfile.fitnessGoals,
+        frequency: savedProfile.workoutDays,
+        targetZones: savedProfile.targetZones,
+        days: built.days,
+        volume: built.volume,
+      },
+      { headers: NO_STORE_HEADERS },
+    );
+  }
 
   if (body.kind === "activity") {
     const validatedActivity = validateActivityLogInput(body);
@@ -428,6 +556,9 @@ async function saveWorkout(request: Request) {
       targetMuscles: tailoredZones,
       experience: expVal,
       week: weekVal,
+      primaryModality: profile.fitnessGoals.primaryModality,
+      equipment: profile.fitnessGoals.equipment,
+      routinePreset: profile.fitnessGoals.routinePreset,
     });
     const tailoredDays = applyBodyCompTailoringToProgram(rawProgram.days, record);
 

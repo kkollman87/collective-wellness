@@ -28,6 +28,19 @@ export function QuestionnaireProvider({ children }: { children: React.ReactNode 
     setProfileRevision((prev) => prev + 1);
   }, []);
 
+  // Keep QuestionnaireProvider in sync with two-way updates dispatched from /fitness or other modules.
+  useEffect(() => {
+    const handleProfileUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<OnboardingProfile>).detail;
+      if (detail && typeof detail === "object") {
+        setLatestProfile(detail);
+        setProfileRevision((prev) => prev + 1);
+      }
+    };
+    window.addEventListener("collective-wellness:profile-updated", handleProfileUpdated);
+    return () => window.removeEventListener("collective-wellness:profile-updated", handleProfileUpdated);
+  }, []);
+
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
