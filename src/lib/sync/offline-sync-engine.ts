@@ -374,11 +374,7 @@ const globalSyncKey = "__cwOfflineSyncEngine__";
 export function getOfflineSyncEngine(): OfflineSyncEngine {
   const g = globalThis as Record<string, unknown>;
   if (!(g[globalSyncKey] instanceof OfflineSyncEngine)) {
-    const engine = new OfflineSyncEngine();
-    if (typeof window !== "undefined") {
-      engine.startAutoSync();
-    }
-    g[globalSyncKey] = engine;
+    g[globalSyncKey] = new OfflineSyncEngine();
   }
   return g[globalSyncKey] as OfflineSyncEngine;
 }

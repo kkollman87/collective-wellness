@@ -16,7 +16,7 @@ const QUICK_HR_SAMPLES: ReadonlyArray<{ label: string; bpm: number; cadenceRpm: 
 
 export default function LiveTelemetryPanel({ activityType = "Strength & Conditioning" }: { activityType?: string }) {
   const [targetZone, setSelectedTargetZone] = useState<HeartRateZoneNumber>(2);
-  const { online, syncing: offlineSyncing, stats: offlineStats, flushNow } = useOfflineSync();
+  const { online, syncing: offlineSyncing, stats: offlineStats, worker: bgWorker, flushNow } = useOfflineSync();
   const {
     transport,
     connected,
@@ -79,9 +79,20 @@ export default function LiveTelemetryPanel({ activityType = "Strength & Conditio
             <span
               className={!online ? "sh-status-badge tone-terracotta" : "sh-status-badge tone-honey"}
               data-testid="offline-sync-badge"
+              data-worker-mode={bgWorker.mode}
+              data-worker-state={bgWorker.state}
             >
               {!online ? "Offline · " : ""}
               SQLite Queue: {offlineStats.totalQueued} pending
+            </span>
+          )}
+          {online && offlineStats.totalQueued === 0 && bgWorker.totalMutationsSynced > 0 && (
+            <span
+              className="sh-status-badge tone-green"
+              data-testid="bg-sync-synced-badge"
+              data-worker-mode={bgWorker.mode}
+            >
+              Neon Synced ({bgWorker.totalMutationsSynced})
             </span>
           )}
           {online && offlineStats.totalQueued > 0 && (

@@ -67,6 +67,13 @@ checkFile("src/app/api/telemetry/coaching/route.ts", [
   { label: "sets no-store cache headers", pattern: /NO_STORE_HEADERS/ },
 ]);
 
+checkFile("src/app/api/sync/route.ts", [
+  { label: "authenticates Neon batch sync endpoint via session token", pattern: /verifySessionToken\(/ },
+  { label: "enforces bounded batch mutation limit", pattern: /MAX_BATCH_MUTATIONS/ },
+  { label: "enforces idempotency receipt deduplication", pattern: /offline_sync_receipts/ },
+  { label: "sets no-store cache headers", pattern: /NO_STORE_HEADERS/ },
+]);
+
 // 2. Verify HTTP security headers in next.config.ts.
 checkFile("next.config.ts", [
   { label: "disables X-Powered-By", pattern: /poweredByHeader:\s*false/ },

@@ -27,4 +27,23 @@ export {
   type OfflineSyncListener,
   type SyncTransportFn,
 } from "./offline-sync-engine";
+export {
+  SYNC_BROADCAST_CHANNEL,
+  SYNC_SW_TAG,
+  toBatchPayload,
+  type BackgroundSyncSnapshot,
+  type BackgroundWorkerMode,
+  type BackgroundWorkerState,
+  type BatchSyncReceipt,
+  type BatchSyncResponse,
+  type SyncWorkerRequest,
+  type SyncWorkerResponse,
+} from "./worker-protocol";
+export {
+  BackgroundSyncWorker,
+  getBackgroundSyncWorker,
+  type BackgroundSyncFlushReport,
+  type BackgroundSyncListener,
+  type BatchTransportFn,
+} from "./background-sync-worker";
 export { useOfflineSync } from "./use-offline-sync";
