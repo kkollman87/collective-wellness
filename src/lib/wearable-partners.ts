@@ -174,8 +174,21 @@ export type WearableConnectionRecord = {
   partnerUrl: string;
   syncMethod: WearableSyncMethod;
   status: WearableConnectionStatus;
+  supported: boolean;
+  unsupportedAlert: string | null;
   updatedAt: string | null;
 };
+
+export type WearablePartnerDetection = {
+  supported: boolean;
+  partner: PartnerAppInfo;
+  alertMessage: string | null;
+};
+
+export function buildUnsupportedWearableAlert(deviceName: string): string {
+  const clean = deviceName.trim() || "this device";
+  return `No native partner app found for "${clean}". Choose a supported bridge app (such as Google Fit / Health Connect) or use Manual sync.`;
+}
 
 export const WEARABLE_CONNECTIONS_STORAGE_KEY = "collective-wellness:wearable-connections:v1";
 export const WEARABLE_CONNECTIONS_UPDATED_EVENT = "collective-wellness:wearable-connections-updated";
@@ -214,62 +227,79 @@ export function getPartnerAppInfo(name: unknown): PartnerAppInfo | null {
 }
 
 /**
+ * Detects whether a wearable device resolves to a supported native partner app
+ * or requires an unsupported-device alert / manual companion fallback.
+ */
+export function detectWearablePartnerApp(
+  deviceName: string,
+  explicitPartnerApp?: string | null,
+): WearablePartnerDetection {
+  const explicit = getPartnerAppInfo(explicitPartnerApp);
+  if (explicit && explicit.name !== "Other / Niche Companion") {
+    return { supported: true, partner: explicit, alertMessage: null };
+  }
+
+  const lower = deviceName.trim().toLowerCase();
+  let matched: PartnerAppInfo | null = null;
+  if (/garmin|forerunner|fenix|instinct|venu|epix/.test(lower)) {
+    matched = PARTNER_BY_NAME.get("garmin connect")!;
+  } else if (/apple|watchos|iphone health/.test(lower)) {
+    matched = PARTNER_BY_NAME.get("apple health")!;
+  } else if (/fitbit|versa|charge|sense|inspire/.test(lower)) {
+    matched = PARTNER_BY_NAME.get("fitbit")!;
+  } else if (/oura|aura/.test(lower)) {
+    matched = PARTNER_BY_NAME.get("oura")!;
+  } else if (/whoop/.test(lower)) {
+    matched = PARTNER_BY_NAME.get("whoop")!;
+  } else if (/samsung|galaxy/.test(lower)) {
+    matched = PARTNER_BY_NAME.get("samsung health")!;
+  } else if (/polar|vantage|grit x|ignite/.test(lower)) {
+    matched = PARTNER_BY_NAME.get("polar flow")!;
+  } else if (/withings|scanwatch|body\+/.test(lower)) {
+    matched = PARTNER_BY_NAME.get("withings")!;
+  } else if (/renpho/.test(lower)) {
+    matched = PARTNER_BY_NAME.get("renpho")!;
+  } else if (/amazfit|zepp|helio ring|t-rex|gtr|gts|bip/.test(lower)) {
+    matched = PARTNER_BY_NAME.get("zepp (amazfit)")!;
+  } else if (/coros|pace\s*\d|apex\s*\d|vertix/.test(lower)) {
+    matched = PARTNER_BY_NAME.get("coros")!;
+  } else if (/suunto/.test(lower)) {
+    matched = PARTNER_BY_NAME.get("suunto")!;
+  } else if (/ultrahuman|ring air/.test(lower)) {
+    matched = PARTNER_BY_NAME.get("ultrahuman")!;
+  } else if (/strava|wahoo|zwift|hammerhead/.test(lower)) {
+    matched = PARTNER_BY_NAME.get("strava")!;
+  } else if (/google fit|health connect|pixel|wear os|nothing|android|xiaomi|mi band|huawei|ringconn/.test(lower)) {
+    matched = PARTNER_BY_NAME.get("google fit / health connect")!;
+  }
+
+  if (matched) {
+    if (explicit?.name === "Other / Niche Companion") {
+      return {
+        supported: false,
+        partner: explicit,
+        alertMessage: buildUnsupportedWearableAlert(deviceName),
+      };
+    }
+    return { supported: true, partner: matched, alertMessage: null };
+  }
+
+  const fallback = PARTNER_BY_NAME.get("other / niche companion")!;
+  return {
+    supported: false,
+    partner: fallback,
+    alertMessage: buildUnsupportedWearableAlert(deviceName),
+  };
+}
+
+/**
  * Maps every preset wearable and user-added custom/unlisted wearable to its required partner app.
  */
 export function resolveWearablePartnerApp(
   deviceName: string,
   explicitPartnerApp?: string | null,
 ): PartnerAppInfo {
-  const explicit = getPartnerAppInfo(explicitPartnerApp);
-  if (explicit) return explicit;
-
-  const lower = deviceName.trim().toLowerCase();
-  if (/garmin|forerunner|fenix|instinct|venu|epix/.test(lower)) {
-    return PARTNER_BY_NAME.get("garmin connect")!;
-  }
-  if (/apple|watchos|iphone health/.test(lower)) {
-    return PARTNER_BY_NAME.get("apple health")!;
-  }
-  if (/fitbit|versa|charge|sense|inspire/.test(lower)) {
-    return PARTNER_BY_NAME.get("fitbit")!;
-  }
-  if (/oura|aura/.test(lower)) {
-    return PARTNER_BY_NAME.get("oura")!;
-  }
-  if (/whoop/.test(lower)) {
-    return PARTNER_BY_NAME.get("whoop")!;
-  }
-  if (/samsung|galaxy/.test(lower)) {
-    return PARTNER_BY_NAME.get("samsung health")!;
-  }
-  if (/polar|vantage|grit x|ignite/.test(lower)) {
-    return PARTNER_BY_NAME.get("polar flow")!;
-  }
-  if (/withings|scanwatch|body\+/.test(lower)) {
-    return PARTNER_BY_NAME.get("withings")!;
-  }
-  if (/renpho/.test(lower)) {
-    return PARTNER_BY_NAME.get("renpho")!;
-  }
-  if (/amazfit|zepp|helio ring|t-rex|gtr|gts|bip/.test(lower)) {
-    return PARTNER_BY_NAME.get("zepp (amazfit)")!;
-  }
-  if (/coros|pace\s*\d|apex\s*\d|vertix/.test(lower)) {
-    return PARTNER_BY_NAME.get("coros")!;
-  }
-  if (/suunto/.test(lower)) {
-    return PARTNER_BY_NAME.get("suunto")!;
-  }
-  if (/ultrahuman|ring air/.test(lower)) {
-    return PARTNER_BY_NAME.get("ultrahuman")!;
-  }
-  if (/strava|wahoo|zwift|hammerhead/.test(lower)) {
-    return PARTNER_BY_NAME.get("strava")!;
-  }
-  if (/google fit|health connect|pixel|wear os|nothing|android|xiaomi|mi band|huawei|ringconn/.test(lower)) {
-    return PARTNER_BY_NAME.get("google fit / health connect")!;
-  }
-  return PARTNER_BY_NAME.get("google fit / health connect")!;
+  return detectWearablePartnerApp(deviceName, explicitPartnerApp).partner;
 }
 
 /**
@@ -321,7 +351,8 @@ export function mergeWearablesWithConnections(input: {
     seen.add(key);
 
     const stored = storedByKey.get(key);
-    const partner = resolveWearablePartnerApp(clean, explicitPartner ?? stored?.partnerApp);
+    const detection = detectWearablePartnerApp(clean, explicitPartner ?? stored?.partnerApp);
+    const partner = detection.partner;
     const syncMethod = resolveWearableSyncMethod(
       clean,
       partner.name,
@@ -333,6 +364,8 @@ export function mergeWearablesWithConnections(input: {
       partnerUrl: partner.connectUrl,
       syncMethod,
       status: stored?.status === "connected" ? "connected" : "not_connected",
+      supported: detection.supported,
+      unsupportedAlert: detection.alertMessage,
       updatedAt: stored?.updatedAt ?? null,
     });
   };
@@ -368,7 +401,8 @@ export function loadLocalWearableConnections(
         Boolean(item && typeof item === "object" && typeof (item as WearableConnectionRecord).deviceName === "string"),
       )
       .map((item) => {
-        const partner = resolveWearablePartnerApp(item.deviceName, item.partnerApp);
+        const detection = detectWearablePartnerApp(item.deviceName, item.partnerApp);
+        const partner = detection.partner;
         const syncMethod = resolveWearableSyncMethod(item.deviceName, partner.name, item.syncMethod);
         return {
           deviceName: item.deviceName.trim(),
@@ -376,6 +410,8 @@ export function loadLocalWearableConnections(
           partnerUrl: partner.connectUrl,
           syncMethod,
           status: item.status === "connected" ? "connected" : "not_connected",
+          supported: detection.supported,
+          unsupportedAlert: detection.alertMessage,
           updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : null,
         };
       });
@@ -393,7 +429,8 @@ export function saveLocalWearableConnections(
   for (const item of connections) {
     const clean = item.deviceName.trim();
     if (!clean) continue;
-    const partner = resolveWearablePartnerApp(clean, item.partnerApp);
+    const detection = detectWearablePartnerApp(clean, item.partnerApp);
+    const partner = detection.partner;
     const syncMethod = resolveWearableSyncMethod(clean, partner.name, item.syncMethod);
     dedupedMap.set(clean.toLowerCase(), {
       deviceName: clean,
@@ -401,6 +438,8 @@ export function saveLocalWearableConnections(
       partnerUrl: partner.connectUrl,
       syncMethod,
       status: item.status === "connected" ? "connected" : "not_connected",
+      supported: detection.supported,
+      unsupportedAlert: detection.alertMessage,
       updatedAt: item.updatedAt ?? null,
     });
   }

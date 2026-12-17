@@ -947,6 +947,8 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .onboarding-pairing-head .eyebrow { margin: 0 0 3px; }
 .onboarding-pairing-head .group-hint { margin: 0; font-size: 12.5px; }
 .wearable-inline-method-select { padding: 6px 10px; border-radius: 10px; border: 1px solid #d9d0c1; background: #fff; color: var(--ink); font: inherit; font-size: 12px; max-width: 100%; box-sizing: border-box; }
+.unsupported-wearable-alert { margin: 4px 0 0; padding: 9px 12px; border-radius: 10px; background: #fcf3f1; border: 1px solid #e4b6ae; color: #8c3329; font-size: 12.5px; font-weight: 600; line-height: 1.4; }
+.unsupported-wearable-inline { display: block; margin-top: 4px; padding: 5px 9px; border-radius: 8px; background: #fcf3f1; border: 1px solid #e4b6ae; color: #8c3329; font-size: 11.5px; font-weight: 600; line-height: 1.35; }
 @media (max-width: 600px) {
   .unlisted-wearable-box, .onboarding-pairing-panel { padding: 12px; }
   .wearable-inline-method-select { width: 100%; }

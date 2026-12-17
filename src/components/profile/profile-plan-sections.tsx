@@ -444,6 +444,15 @@ export default function ProfilePlanSections() {
                         Partner app: <strong>{item.partnerApp}</strong> · Sync:{" "}
                         <strong data-testid={`profile-wearable-method-${slug}`}>{item.syncMethod}</strong>
                       </small>
+                      {!item.supported && item.unsupportedAlert && (
+                        <small
+                          className="unsupported-wearable-inline"
+                          role="alert"
+                          data-testid={`profile-unsupported-wearable-alert-${slug}`}
+                        >
+                          {item.unsupportedAlert}
+                        </small>
+                      )}
                     </div>
 
                     <div className="profile-wearable-actions">

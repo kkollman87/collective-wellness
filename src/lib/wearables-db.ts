@@ -1,7 +1,7 @@
 import { createSchemaHealer } from "./api-error";
 import { sql } from "./db";
 import {
-  resolveWearablePartnerApp,
+  detectWearablePartnerApp,
   resolveWearableSyncMethod,
   type WearableConnectionRecord,
   type WearableConnectionStatus,
@@ -181,7 +181,8 @@ export async function loadUserWearableConnections(userId: string): Promise<Weara
   ) as WearableConnectionRow[];
 
   return rows.map((row) => {
-    const partner = resolveWearablePartnerApp(row.device_name, row.partner_app);
+    const detection = detectWearablePartnerApp(row.device_name, row.partner_app);
+    const partner = detection.partner;
     const syncMethod = resolveWearableSyncMethod(row.device_name, partner.name, row.sync_method);
     return {
       deviceName: row.device_name,
@@ -189,6 +190,8 @@ export async function loadUserWearableConnections(userId: string): Promise<Weara
       partnerUrl: partner.connectUrl,
       syncMethod,
       status: row.status === "connected" ? "connected" : "not_connected",
+      supported: detection.supported,
+      unsupportedAlert: detection.alertMessage,
       updatedAt: row.updated_at ?? null,
     };
   });
@@ -202,7 +205,8 @@ export async function upsertWearableConnection(input: {
   status: WearableConnectionStatus;
 }): Promise<WearableConnectionRecord> {
   const cleanName = input.deviceName.trim().slice(0, 60);
-  const partner = resolveWearablePartnerApp(cleanName, input.partnerApp);
+  const detection = detectWearablePartnerApp(cleanName, input.partnerApp);
+  const partner = detection.partner;
   const syncMethod = resolveWearableSyncMethod(cleanName, partner.name, input.syncMethod);
   const status: WearableConnectionStatus = input.status === "connected" ? "connected" : "not_connected";
 
@@ -238,6 +242,8 @@ export async function upsertWearableConnection(input: {
     partnerUrl: partner.connectUrl,
     syncMethod: resolveWearableSyncMethod(cleanName, partner.name, saved?.sync_method ?? syncMethod),
     status: saved?.status === "connected" ? "connected" : status,
+    supported: detection.supported,
+    unsupportedAlert: detection.alertMessage,
     updatedAt: saved?.updated_at ?? new Date().toISOString(),
   };
 }

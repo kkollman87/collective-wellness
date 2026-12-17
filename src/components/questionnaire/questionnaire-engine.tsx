@@ -38,6 +38,7 @@ import {
   type WorkoutRoutinePreset,
 } from "../../lib/onboarding-profile";
 import {
+  detectWearablePartnerApp,
   dispatchWearableConnectionsUpdated,
   loadLocalWearableConnections,
   mergeWearablesWithConnections,
@@ -108,6 +109,7 @@ export default function QuestionnaireEngine({
   const [customWearableSyncMethod, setCustomWearableSyncMethod] = useState<WearableSyncMethod>(
     "Health Connect/Apple Health bridge",
   );
+  const [customWearableAlert, setCustomWearableAlert] = useState<string | null>(null);
   const [storedConnections, setStoredConnections] = useState<WearableConnectionRecord[]>([]);
   const [pairingDevice, setPairingDevice] = useState<string | null>(null);
   const [pairingNotice, setPairingNotice] = useState<string>("");
@@ -607,13 +609,15 @@ export default function QuestionnaireEngine({
       };
     });
     setCustomWearableInput("");
+    setCustomWearableAlert(null);
   }
 
   function handlePickUnlistedSuggestion(deviceName: string) {
-    const partner = resolveWearablePartnerApp(deviceName);
+    const detection = detectWearablePartnerApp(deviceName);
     setCustomWearableInput(deviceName);
-    setCustomWearablePartner(partner.name);
-    setCustomWearableSyncMethod(partner.defaultSyncMethod);
+    setCustomWearablePartner(detection.partner.name);
+    setCustomWearableSyncMethod(detection.partner.defaultSyncMethod);
+    setCustomWearableAlert(detection.alertMessage);
   }
 
   function handleRemoveCustomWearable(name: string) {
@@ -1335,9 +1339,12 @@ export default function QuestionnaireEngine({
                 const nextVal = e.target.value;
                 setCustomWearableInput(nextVal);
                 if (nextVal.trim().length >= 3) {
-                  const resolvedPartner = resolveWearablePartnerApp(nextVal);
-                  setCustomWearablePartner(resolvedPartner.name);
-                  setCustomWearableSyncMethod(resolvedPartner.defaultSyncMethod);
+                  const detection = detectWearablePartnerApp(nextVal);
+                  setCustomWearablePartner(detection.partner.name);
+                  setCustomWearableSyncMethod(detection.partner.defaultSyncMethod);
+                  setCustomWearableAlert(detection.alertMessage);
+                } else {
+                  setCustomWearableAlert(null);
                 }
               }}
               onKeyDown={(e) => {
@@ -1354,8 +1361,14 @@ export default function QuestionnaireEngine({
               onChange={(e) => {
                 const nextPartnerName = e.target.value as PartnerAppName;
                 setCustomWearablePartner(nextPartnerName);
-                const info = resolveWearablePartnerApp(customWearableInput || nextPartnerName, nextPartnerName);
-                setCustomWearableSyncMethod(info.defaultSyncMethod);
+                const detection = detectWearablePartnerApp(
+                  customWearableInput || nextPartnerName,
+                  nextPartnerName,
+                );
+                setCustomWearableSyncMethod(detection.partner.defaultSyncMethod);
+                setCustomWearableAlert(
+                  customWearableInput.trim().length >= 3 ? detection.alertMessage : null,
+                );
               }}
             >
               {PARTNER_APP_NAMES.map((app) => (
@@ -1385,6 +1398,15 @@ export default function QuestionnaireEngine({
               Add wearable +
             </button>
           </div>
+          {customWearableAlert && (
+            <p
+              className="unsupported-wearable-alert"
+              role="alert"
+              data-testid="unsupported-wearable-alert"
+            >
+              {customWearableAlert}
+            </p>
+          )}
         </div>
 
         {selectedWearableConnections.length > 0 && (
@@ -1428,6 +1450,15 @@ export default function QuestionnaireEngine({
                         Partner: <strong>{item.partnerApp}</strong> · Method:{" "}
                         <strong data-testid={`onboarding-wearable-method-${slug}`}>{item.syncMethod}</strong>
                       </small>
+                      {!item.supported && item.unsupportedAlert && (
+                        <small
+                          className="unsupported-wearable-inline"
+                          role="alert"
+                          data-testid={`onboarding-unsupported-wearable-alert-${slug}`}
+                        >
+                          {item.unsupportedAlert}
+                        </small>
+                      )}
                     </div>
 
                     <div className="profile-wearable-actions">

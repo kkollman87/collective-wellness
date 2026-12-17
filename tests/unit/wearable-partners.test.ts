@@ -170,6 +170,8 @@ describe("Wearable partner app mapping, unlisted trackers, sync methods, and /ap
         partnerUrl: "https://cloud.ouraring.com/",
         syncMethod: "Webhook",
         status: "connected",
+        supported: true,
+        unsupportedAlert: null,
         updatedAt: "2026-12-16T21:00:00.000Z",
       },
     ];
@@ -259,8 +261,8 @@ describe("Wearable partner app mapping, unlisted trackers, sync methods, and /ap
       expect(fallbackValidated.profile.customWearables).toEqual([
         {
           name: "Custom Band",
-          partnerApp: "Google Fit / Health Connect",
-          syncMethod: "Health Connect/Apple Health bridge",
+          partnerApp: "Other / Niche Companion",
+          syncMethod: "Manual",
         },
       ]);
     }
