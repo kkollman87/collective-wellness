@@ -79,6 +79,7 @@ import {
 } from "../../lib/wearables";
 import { BreathingExerciseModal } from "../habits/breathing-exercise";
 import TodaySleepCard from "../sleep/today-sleep-card";
+import WearableReminderPrompt from "../wearables/wearable-reminder-prompt";
 import FiveWeekTracker from "../workouts/five-week-tracker";
 import { HorizontalProgressBar, PillarMiniIcon, ProgressRing } from "./visual-primitives";
 
@@ -920,6 +921,8 @@ export default function TodayHub() {
         open={breathingOpen}
         onClose={() => setBreathingOpen(false)}
       />
+
+      <WearableReminderPrompt />
     </section>
   );
 }

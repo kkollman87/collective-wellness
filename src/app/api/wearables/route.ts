@@ -19,6 +19,7 @@ import {
 import { aggregateDailyBiometricSnapshots, WEARABLE_PROVIDERS } from "../../../lib/wearables";
 import {
   loadUserWearableConnections,
+  loadUserWearableReminderState,
   loadUserWearableSnapshots,
   upsertWearableConnection,
 } from "../../../lib/wearables-db";
@@ -58,10 +59,11 @@ export async function GET() {
     }
 
     const todayKey = getLocalCalendarDate().dateKey;
-    const [snapshots, storedConnections, profile] = await Promise.all([
+    const [snapshots, storedConnections, profile, reminderState] = await Promise.all([
       loadUserWearableSnapshots(userId),
       loadUserWearableConnections(userId),
       loadProfileHardwareForUser(userId),
+      loadUserWearableReminderState(userId),
     ]);
     const dailySummary = aggregateDailyBiometricSnapshots(snapshots, todayKey);
     const connections = mergeWearablesWithConnections({
@@ -79,6 +81,7 @@ export async function GET() {
         syncMethods: WEARABLE_SYNC_METHODS,
         connections,
         storedConnections,
+        reminderState,
         dailySummary,
         syncedCount: snapshots.length,
       },

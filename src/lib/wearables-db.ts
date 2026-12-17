@@ -7,6 +7,11 @@ import {
   type WearableConnectionStatus,
 } from "./wearable-partners";
 import {
+  DEFAULT_WEARABLE_REMINDER_STATE,
+  normalizeWearableReminderState,
+  type WearableReminderState,
+} from "./wearable-reminders";
+import {
   deduplicateWearableSnapshots,
   getWearableProvider,
   type WearableBiometricSnapshot,
@@ -246,4 +251,98 @@ export async function upsertWearableConnection(input: {
     unsupportedAlert: detection.alertMessage,
     updatedAt: saved?.updated_at ?? new Date().toISOString(),
   };
+}
+
+type WearableReminderRow = {
+  app_open_count: number | null;
+  wearable_prompt_shown_first: boolean | null;
+  wearable_reminders_disabled: boolean | null;
+  last_prompt_open_count: number | null;
+  updated_at: string | null;
+};
+
+export const withWearableRemindersSchemaHeal = createSchemaHealer(async () => {
+  await sql`CREATE TABLE IF NOT EXISTS wearable_reminder_state (
+    user_id TEXT PRIMARY KEY,
+    app_open_count INTEGER NOT NULL DEFAULT 0,
+    wearable_prompt_shown_first BOOLEAN NOT NULL DEFAULT FALSE,
+    wearable_reminders_disabled BOOLEAN NOT NULL DEFAULT FALSE,
+    last_prompt_open_count INTEGER NOT NULL DEFAULT 0,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`;
+  await sql`ALTER TABLE wearable_reminder_state ADD COLUMN IF NOT EXISTS app_open_count INTEGER NOT NULL DEFAULT 0`;
+  await sql`ALTER TABLE wearable_reminder_state ADD COLUMN IF NOT EXISTS wearable_prompt_shown_first BOOLEAN NOT NULL DEFAULT FALSE`;
+  await sql`ALTER TABLE wearable_reminder_state ADD COLUMN IF NOT EXISTS wearable_reminders_disabled BOOLEAN NOT NULL DEFAULT FALSE`;
+  await sql`ALTER TABLE wearable_reminder_state ADD COLUMN IF NOT EXISTS last_prompt_open_count INTEGER NOT NULL DEFAULT 0`;
+  await sql`ALTER TABLE wearable_reminder_state ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`;
+});
+
+function rowToReminderState(row?: WearableReminderRow): WearableReminderState {
+  if (!row) return { ...DEFAULT_WEARABLE_REMINDER_STATE };
+  return normalizeWearableReminderState({
+    appOpenCount: row.app_open_count ?? 0,
+    wearablePromptShownFirst: Boolean(row.wearable_prompt_shown_first),
+    wearableRemindersDisabled: Boolean(row.wearable_reminders_disabled),
+    lastPromptOpenCount: row.last_prompt_open_count ?? 0,
+    updatedAt: row.updated_at ?? null,
+  });
+}
+
+export async function loadUserWearableReminderState(userId: string): Promise<WearableReminderState> {
+  const rows = (await withWearableRemindersSchemaHeal(
+    () => sql`SELECT
+        app_open_count,
+        wearable_prompt_shown_first,
+        wearable_reminders_disabled,
+        last_prompt_open_count,
+        updated_at::text AS updated_at
+      FROM wearable_reminder_state
+      WHERE user_id = ${userId}
+      LIMIT 1`,
+  )) as WearableReminderRow[];
+  return rowToReminderState(rows[0]);
+}
+
+export async function saveUserWearableReminderState(
+  userId: string,
+  state: WearableReminderState,
+): Promise<WearableReminderState> {
+  const normalized = normalizeWearableReminderState(state);
+  const rows = (await withWearableRemindersSchemaHeal(
+    () => sql`INSERT INTO wearable_reminder_state (
+        user_id,
+        app_open_count,
+        wearable_prompt_shown_first,
+        wearable_reminders_disabled,
+        last_prompt_open_count,
+        updated_at
+      )
+      VALUES (
+        ${userId},
+        ${normalized.appOpenCount},
+        ${normalized.wearablePromptShownFirst},
+        ${normalized.wearableRemindersDisabled},
+        ${normalized.lastPromptOpenCount},
+        NOW()
+      )
+      ON CONFLICT (user_id) DO UPDATE SET
+        app_open_count = EXCLUDED.app_open_count,
+        wearable_prompt_shown_first = EXCLUDED.wearable_prompt_shown_first,
+        wearable_reminders_disabled = EXCLUDED.wearable_reminders_disabled,
+        last_prompt_open_count = EXCLUDED.last_prompt_open_count,
+        updated_at = NOW()
+      RETURNING
+        app_open_count,
+        wearable_prompt_shown_first,
+        wearable_reminders_disabled,
+        last_prompt_open_count,
+        updated_at::text AS updated_at`,
+  )) as WearableReminderRow[];
+  return rowToReminderState(rows[0] ?? {
+    app_open_count: normalized.appOpenCount,
+    wearable_prompt_shown_first: normalized.wearablePromptShownFirst,
+    wearable_reminders_disabled: normalized.wearableRemindersDisabled,
+    last_prompt_open_count: normalized.lastPromptOpenCount,
+    updated_at: new Date().toISOString(),
+  });
 }
