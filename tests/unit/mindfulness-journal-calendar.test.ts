@@ -456,4 +456,20 @@ describe("Google Calendar OAuth repair, ICS sync, GGIA daily prompts, and encryp
     expect(delRes.status).toBe(200);
     expect(state.journalRows.size).toBe(0);
   });
+
+  test("journal AES-256-GCM uses unique random IVs and detects tampered ciphertext or auth tags safely", () => {
+    const c1 = encryptJournalField("Private gratitude note");
+    const c2 = encryptJournalField("Private gratitude note");
+    expect(isEncryptedJournalPayload(c1)).toBe(true);
+    expect(isEncryptedJournalPayload(c2)).toBe(true);
+    expect(c1).not.toBe(c2); // Fresh 96-bit IV guarantees non-deterministic ciphertext
+    expect(decryptJournalField(c1)).toBe("Private gratitude note");
+
+    // Tampering with GCM ciphertext fails authentication and never leaks plaintext
+    const parts = c1.split(":");
+    const tampered = [parts[0], parts[1], parts[2], Buffer.from("tampered-data").toString("base64")].join(":");
+    const result = decryptJournalField(tampered);
+    expect(result).not.toContain("Private gratitude note");
+    expect(result).toContain("could not be decrypted");
+  });
 });

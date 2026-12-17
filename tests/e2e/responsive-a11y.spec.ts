@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-const COMPONENT_ROUTES = ["/fitness", "/sleep", "/profile", "/nutrition", "/habits", "/community", "/care", "/onboarding"] as const;
+const COMPONENT_ROUTES = ["/fitness", "/sleep", "/profile", "/nutrition", "/habits", "/mindfulness", "/community", "/care", "/onboarding", "/settings"] as const;
 const VIEWPORTS = [
   { name: "mobile-375", width: 375, height: 812 },
   { name: "mobile-large-600", width: 600, height: 900 },
@@ -14,6 +14,15 @@ for (const viewport of VIEWPORTS) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.route("**/api/auth/me", (route) => route.fulfill({ json: { user: null } }));
     await page.route("**/api/events**", (route) => route.fulfill({ json: { rsvps: {} } }));
+    await page.route("**/api/mindfulness/prompts**", (route) =>
+      route.fulfill({ status: 503, json: { error: "offline-fallback" } }),
+    );
+    await page.route("**/api/calendar/events**", (route) =>
+      route.fulfill({ json: { googleConnected: false, appointments: [] } }),
+    );
+    await page.route("**/api/wearables**", (route) =>
+      route.fulfill({ json: { connections: [], snapshots: [], reminders: null } }),
+    );
 
     for (const route of COMPONENT_ROUTES) {
       await page.goto(route);
@@ -30,6 +39,15 @@ test("keyboard focus rings, ARIA landmarks, and Collective Wellness brand tokens
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.route("**/api/auth/me", (route) => route.fulfill({ json: { user: null } }));
   await page.route("**/api/events**", (route) => route.fulfill({ json: { rsvps: {} } }));
+  await page.route("**/api/mindfulness/prompts**", (route) =>
+    route.fulfill({ status: 503, json: { error: "offline-fallback" } }),
+  );
+  await page.route("**/api/calendar/events**", (route) =>
+    route.fulfill({ json: { googleConnected: false, appointments: [] } }),
+  );
+  await page.route("**/api/wearables**", (route) =>
+    route.fulfill({ json: { connections: [], snapshots: [], reminders: null } }),
+  );
 
   // Check brand CSS tokens and focus-visible styling on /fitness.
   await page.goto("/fitness");
@@ -62,9 +80,22 @@ test("keyboard focus rings, ARIA landmarks, and Collective Wellness brand tokens
   expect(focusedOutline?.outlineStyle).not.toBe("none");
   expect(focusedOutline?.outlineWidth).not.toBe("0px");
 
-  // Verify ARIA landmarks and live regions on /fitness, /nutrition, /habits, and /community.
+  // Verify ARIA landmarks and live regions on /fitness (including Live Telemetry & Coaching Notifications), /nutrition, /habits, /mindfulness, /settings, and /community.
   await expect(page.getByRole("group", { name: "Workout split days" })).toBeVisible();
+  await expect(page.getByTestId("live-telemetry-panel")).toBeVisible();
+  await expect(page.getByTestId("coaching-notification-center")).toBeVisible();
+  await expect(page.getByRole("tablist", { name: "Filter coaching notifications" })).toBeVisible();
   await expect(page.locator("[aria-live='polite']").first()).toBeVisible();
+  expect((await page.locator("main").textContent()) ?? "").not.toMatch(/\bvitals\b/i);
+
+  await page.goto("/mindfulness");
+  await expect(page.getByTestId("mindfulness-journal-section")).toBeVisible();
+  await expect(page.getByTestId("ggia-prompts-section")).toBeVisible();
+  await expect(page.getByTestId("calendar-sync-panel")).toBeVisible();
+
+  await page.goto("/settings");
+  await expect(page.getByRole("heading", { name: "Time format" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Wearable connection reminders" })).toBeVisible();
 
   await page.goto("/nutrition");
   await expect(page.getByRole("group", { name: "Fasting timer controls" })).toBeVisible();

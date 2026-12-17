@@ -134,3 +134,27 @@ test("mobile authenticated menu displays account details and sign out", async ({
   await expect(mobileNav.getByText("Alex Mercer · alex@example.test")).toBeVisible();
   await expect(mobileNav.getByRole("button", { name: /Sign out/ })).toBeVisible();
 });
+
+test("top-nav profile icon navigates directly to /profile and Settings exposes Time Format & Wearable Reminders", async ({
+  page,
+}) => {
+  await mockCoreRoutes(page, AUTH_USER);
+  await page.route("**/api/profile", (route) =>
+    route.fulfill({ json: { profile: { displayName: "Alex Mercer", bio: "", avatar: { kind: "preset", presetId: "wolf-forest" } } } }),
+  );
+  await page.route("**/api/wearables**", (route) =>
+    route.fulfill({ json: { connections: [], snapshots: [], reminders: null } }),
+  );
+
+  const authReady = page.waitForResponse((res) => res.url().includes("/api/auth/me"));
+  await page.goto("/");
+  await authReady;
+
+  await page.getByTestId("top-nav-profile-link").click();
+  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+  await page.goto("/settings");
+  await expect(page.getByRole("heading", { name: "Time format" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Wearable connection reminders" })).toBeVisible();
+});

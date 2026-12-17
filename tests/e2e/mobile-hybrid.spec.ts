@@ -72,3 +72,50 @@ test("mobile notification delivery selection can be saved locally", async ({ pag
     .poll(() => page.evaluate(() => localStorage.getItem("collective-wellness:notification-delivery")))
     .toBe("email");
 });
+
+test("mobile fitness view renders Live Telemetry & Real-Time Coaching Notification Center with zero overflow", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.route("**/api/auth/me", (route) => route.fulfill({ json: { user: null } }));
+  await page.goto("/fitness");
+  await expect(page.getByTestId("live-telemetry-panel")).toBeVisible();
+  await expect(page.getByTestId("coaching-notification-center")).toBeVisible();
+  await expect(page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).resolves.toBe(true);
+});
+
+test("mobile mindfulness view renders 3 GGIA daily journal prompts and entry form with zero overflow", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.route("**/api/auth/me", (route) => route.fulfill({ json: { user: null } }));
+  await page.route("**/api/mindfulness/prompts**", (route) =>
+    route.fulfill({ status: 503, json: { error: "offline-fallback" } }),
+  );
+  await page.route("**/api/calendar/events**", (route) =>
+    route.fulfill({ json: { googleConnected: false, appointments: [] } }),
+  );
+  await page.goto("/mindfulness");
+  await expect(page.getByTestId("mindfulness-journal-section")).toBeVisible();
+  await expect(page.getByTestId("ggia-prompt-card-0")).toBeVisible();
+  await expect(page.getByTestId("ggia-prompt-card-2")).toBeVisible();
+  await expect(page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).resolves.toBe(true);
+});
+
+test("mobile care view terminates cleanly at footer boundary with zero horizontal overflow", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.route("**/api/auth/me", (route) => route.fulfill({ json: { user: null } }));
+  await page.goto("/care");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  const layout = await page.evaluate(() => {
+    const footer = document.querySelector("footer.site-footer");
+    const footerBottom = footer ? Math.round(footer.getBoundingClientRect().bottom + window.scrollY) : 0;
+    const bodyPadBottom = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
+    return {
+      overflowX: document.documentElement.scrollWidth - window.innerWidth,
+      trailingBlankY: Math.abs(document.documentElement.scrollHeight - Math.round(footerBottom + bodyPadBottom)),
+    };
+  });
+  expect(layout.overflowX).toBeLessThanOrEqual(1);
+  expect(layout.trailingBlankY).toBeLessThanOrEqual(2);
+});

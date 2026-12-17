@@ -72,6 +72,12 @@ import { GET as mealsGet } from "../../src/app/api/meals/route";
 import { GET as workoutsGet } from "../../src/app/api/workouts/route";
 import { POST as eventsPost } from "../../src/app/api/events/route";
 import { GET as communityEventsGet } from "../../src/app/api/community/events/route";
+import { GET as profileGet, POST as profilePost } from "../../src/app/api/profile/route";
+import { GET as sleepGet, POST as sleepPost } from "../../src/app/api/sleep/route";
+import { GET as journalGet, POST as journalPost } from "../../src/app/api/mindfulness/journal/route";
+import { GET as wearableRemindersGet, POST as wearableRemindersPost } from "../../src/app/api/wearables/reminders/route";
+import { POST as telemetryPost } from "../../src/app/api/telemetry/route";
+import { PATCH as telemetryCoachingPatch, POST as telemetryCoachingPost } from "../../src/app/api/telemetry/coaching/route";
 
 describe("database retries, error classification, and route handler concurrency hardening", () => {
   beforeEach(() => {
@@ -320,6 +326,67 @@ describe("database retries, error classification, and route handler concurrency 
     } finally {
       if (prevLegacyUrl === undefined) delete process.env.COMMUNITY_LOCALIST_CALENDAR_URL;
       else process.env.COMMUNITY_LOCALIST_CALENDAR_URL = prevLegacyUrl;
+    }
+  });
+
+  test("enforces 400/413/503 contracts and no-store headers on profile, sleep, journal, wearable reminders, and telemetry routes", async () => {
+    // Non-object JSON payloads return 400 across all newer POST/PATCH routes.
+    const badJsonResponses = await Promise.all([
+      profilePost(new Request("http://localhost/api/profile", { method: "POST", body: "null" })),
+      sleepPost(new Request("http://localhost/api/sleep", { method: "POST", body: "null" })),
+      journalPost(new Request("http://localhost/api/mindfulness/journal", { method: "POST", body: "null" })),
+      wearableRemindersPost(new Request("http://localhost/api/wearables/reminders", { method: "POST", body: "null" })),
+      telemetryPost(new Request("http://localhost/api/telemetry", { method: "POST", body: "null" })),
+      telemetryCoachingPost(new Request("http://localhost/api/telemetry/coaching", { method: "POST", body: "[]" })),
+      telemetryCoachingPatch(new Request("http://localhost/api/telemetry/coaching", { method: "PATCH", body: "null" })),
+    ]);
+    for (const res of badJsonResponses) {
+      expect(res.status).toBe(400);
+      expect(res.headers.get("Cache-Control")).toBe("no-store");
+    }
+
+    // Oversized JSON payloads are rejected with 413 across telemetry, coaching, and journal routes.
+    const hugeBody = JSON.stringify({ message: "x".repeat(200_000) });
+    const oversizedResponses = await Promise.all([
+      journalPost(
+        new Request("http://localhost/api/mindfulness/journal", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Content-Length": String(hugeBody.length) },
+          body: hugeBody,
+        }),
+      ),
+      telemetryPost(
+        new Request("http://localhost/api/telemetry", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Content-Length": String(hugeBody.length) },
+          body: hugeBody,
+        }),
+      ),
+      telemetryCoachingPost(
+        new Request("http://localhost/api/telemetry/coaching", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Content-Length": String(hugeBody.length) },
+          body: hugeBody,
+        }),
+      ),
+    ]);
+    for (const res of oversizedResponses) {
+      expect(res.status).toBe(413);
+      expect(res.headers.get("Cache-Control")).toBe("no-store");
+    }
+
+    // DB saturation (DatabaseBusyError / 53300) maps cleanly to 503 + Retry-After on profile, sleep, journal, and wearable reminders.
+    mockState.nextError = new DatabaseBusyError();
+    const busyNewRoutes = await Promise.all([
+      profileGet(),
+      sleepGet(new Request("http://localhost/api/sleep")),
+      journalGet(new Request("http://localhost/api/mindfulness/journal")),
+      wearableRemindersGet(),
+    ]);
+    for (const res of busyNewRoutes) {
+      expect(res.status).toBe(503);
+      expect(res.headers.get("Retry-After")).toBe("2");
+      expect(res.headers.get("Cache-Control")).toBe("no-store");
     }
   });
 });

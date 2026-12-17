@@ -44,6 +44,29 @@ checkFile("src/app/api/wearables/webhook/[provider]/route.ts", [
   { label: "sets no-store cache headers", pattern: /NO_STORE_HEADERS/ },
 ]);
 
+// 1b. Verify AES-256-GCM authenticated encryption for Mindfulness Journal & authenticated WebSocket telemetry.
+checkFile("src/lib/journal-crypto.ts", [
+  { label: "uses AES-256-GCM authenticated cipher", pattern: /aes-256-gcm/ },
+  { label: "generates fresh random IV per field", pattern: /randomBytes\(/ },
+  { label: "enforces GCM authentication tags", pattern: /getAuthTag\([\s\S]*setAuthTag\(/ },
+]);
+
+checkFile("src/app/api/telemetry/ws-handler.ts", [
+  { label: "authenticates WebSocket upgrades via session cookie", pattern: /verifySessionToken\(/ },
+  { label: "enforces max WebSocket frame byte limit", pattern: /MAX_WS_FRAME_BYTES/ },
+  { label: "computes RFC 6455 Sec-WebSocket-Accept key", pattern: /computeWebSocketAcceptKey\(/ },
+]);
+
+checkFile("src/app/api/telemetry/route.ts", [
+  { label: "authenticates telemetry endpoints via session token", pattern: /verifySessionToken\(/ },
+  { label: "sets no-store cache headers", pattern: /NO_STORE_HEADERS/ },
+]);
+
+checkFile("src/app/api/telemetry/coaching/route.ts", [
+  { label: "authenticates coaching notification endpoint via session token", pattern: /verifySessionToken\(/ },
+  { label: "sets no-store cache headers", pattern: /NO_STORE_HEADERS/ },
+]);
+
 // 2. Verify HTTP security headers in next.config.ts.
 checkFile("next.config.ts", [
   { label: "disables X-Powered-By", pattern: /poweredByHeader:\s*false/ },
