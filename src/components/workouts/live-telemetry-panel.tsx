@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { type HeartRateZoneNumber } from "../../lib/telemetry";
 import { useWorkoutTelemetry } from "../../lib/use-workout-telemetry";
+import { CoachingNotificationCenter } from "../coaching";
 
 const QUICK_HR_SAMPLES: ReadonlyArray<{ label: string; bpm: number; cadenceRpm: number }> = [
   { label: "Warm-up (112 bpm)", bpm: 112, cadenceRpm: 72 },
@@ -21,11 +22,16 @@ export default function LiveTelemetryPanel({ activityType = "Strength & Conditio
     zones,
     activeZone,
     guidance,
+    notifications,
+    unreadNotificationCount,
     latencyMs,
     errorMessage,
     startSession,
     sendSample,
     setTargetZone,
+    sendCoachingNotification,
+    acknowledgeNotification,
+    clearNotifications,
     togglePause,
     endSession,
   } = useWorkoutTelemetry({ activityType, targetZone });
@@ -197,6 +203,17 @@ export default function LiveTelemetryPanel({ activityType = "Strength & Conditio
           ))}
         </div>
       )}
+
+      <CoachingNotificationCenter
+        notifications={notifications}
+        unreadCount={unreadNotificationCount}
+        connected={connected}
+        activityType={activityType}
+        targetZone={targetZone}
+        onSendNotification={sendCoachingNotification}
+        onAcknowledge={acknowledgeNotification}
+        onClear={clearNotifications}
+      />
     </section>
   );
 }

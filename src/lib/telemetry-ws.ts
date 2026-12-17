@@ -1,11 +1,14 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
+  buildAutomaticCoachingCue,
   buildZoneGuidance,
   classifyHeartRateZone,
   computeHeartRateZones,
   createInitialTelemetrySummary,
+  defaultCoachingMetadata,
   validateTelemetryClientMessage,
   type ActiveTelemetrySummary,
+  type CoachingNotification,
   type TelemetryClientMessage,
   type TelemetryServerMessage,
   type WorkoutMetricSample,
@@ -135,10 +138,12 @@ type InternalSession = {
   summary: ActiveTelemetrySummary;
   bpmSum: number;
   recentSamples: WorkoutMetricSample[];
+  notifications: CoachingNotification[];
   subscribers: Map<string, TelemetrySubscriber>;
 };
 
 const MAX_RECENT_SAMPLES = 60;
+const MAX_NOTIFICATIONS = 40;
 
 export class TelemetrySessionHub {
   private sessions = new Map<string, InternalSession>();
@@ -169,6 +174,7 @@ export class TelemetrySessionHub {
       }),
       bpmSum: 0,
       recentSamples: [],
+      notifications: [],
       subscribers: new Map(),
     };
     this.sessions.set(key, created);
@@ -178,6 +184,7 @@ export class TelemetrySessionHub {
   getSessionSnapshot(userId: string, sessionId: string): {
     summary: ActiveTelemetrySummary;
     recentSamples: WorkoutMetricSample[];
+    notifications: CoachingNotification[];
     connectedClients: number;
   } | null {
     const session = this.sessions.get(this.sessionKey(userId, sessionId));
@@ -185,8 +192,15 @@ export class TelemetrySessionHub {
     return {
       summary: { ...session.summary, zoneSeconds: { ...session.summary.zoneSeconds } },
       recentSamples: [...session.recentSamples],
+      notifications: session.notifications.map((n) => ({ ...n })),
       connectedClients: session.subscribers.size,
     };
+  }
+
+  getSessionNotifications(userId: string, sessionId: string): CoachingNotification[] {
+    const session = this.sessions.get(this.sessionKey(userId, sessionId));
+    if (!session) return [];
+    return session.notifications.map((n) => ({ ...n }));
   }
 
   subscribe(
@@ -204,6 +218,7 @@ export class TelemetrySessionHub {
       connectedClients: session.subscribers.size,
       summary: { ...session.summary, zoneSeconds: { ...session.summary.zoneSeconds } },
       zones: computeHeartRateZones(session.summary.maxHr),
+      notifications: session.notifications.map((n) => ({ ...n })),
       serverTs: Date.now(),
     };
 
@@ -271,6 +286,7 @@ export class TelemetrySessionHub {
         }),
         bpmSum: 0,
         recentSamples: [],
+        notifications: existing?.notifications ?? [],
         subscribers,
       };
       this.sessions.set(key, session);
@@ -282,6 +298,7 @@ export class TelemetrySessionHub {
         connectedClients: session.subscribers.size,
         summary: { ...session.summary, zoneSeconds: { ...session.summary.zoneSeconds } },
         zones: computeHeartRateZones(session.summary.maxHr),
+        notifications: session.notifications.map((n) => ({ ...n })),
         serverTs: nowMs,
       };
       this.broadcast(session, ack);
@@ -289,6 +306,49 @@ export class TelemetrySessionHub {
     }
 
     const session = this.getOrCreateSession(userId, msg.sessionId, undefined, nowMs);
+
+    if (msg.type === "coaching:send") {
+      const defaults = defaultCoachingMetadata(msg.kind);
+      const notification: CoachingNotification = {
+        id: `coach-${randomUUID().slice(0, 12)}`,
+        sessionId: msg.sessionId,
+        kind: msg.kind,
+        senderName: msg.senderName || defaults.senderName,
+        senderRole: defaults.senderRole,
+        title: msg.title || defaults.title,
+        message: msg.message,
+        exerciseName: msg.exerciseName ?? session.summary.activityType,
+        zoneHint: msg.zoneHint ?? session.summary.targetZone,
+        priority: msg.priority ?? defaults.priority,
+        createdAtMs: nowMs,
+        acknowledged: false,
+      };
+      this.appendNotification(session, notification);
+      const out: TelemetryServerMessage = {
+        type: "coaching:notification",
+        sessionId: msg.sessionId,
+        notification,
+        serverTs: nowMs,
+      };
+      this.broadcast(session, out);
+      return [out];
+    }
+
+    if (msg.type === "coaching:ack") {
+      for (const item of session.notifications) {
+        if (item.id === msg.notificationId) {
+          item.acknowledged = true;
+        }
+      }
+      const out: TelemetryServerMessage = {
+        type: "coaching:acknowledged",
+        sessionId: msg.sessionId,
+        notificationId: msg.notificationId,
+        serverTs: nowMs,
+      };
+      this.broadcast(session, out);
+      return [out];
+    }
 
     if (msg.type === "command:set-target-zone") {
       session.summary.targetZone = msg.targetZone;
@@ -429,7 +489,37 @@ export class TelemetrySessionHub {
     };
 
     this.broadcast(session, frame);
-    return [frame];
+
+    const emitted: TelemetryServerMessage[] = [frame];
+    const autoCue = buildAutomaticCoachingCue({
+      sessionId: msg.sessionId,
+      zone,
+      targetZone: session.summary.targetZone,
+      activityType: session.summary.activityType,
+      sampleCount: session.summary.sampleCount,
+      cadenceRpm: msg.cadenceRpm,
+      nowMs,
+    });
+    if (autoCue) {
+      this.appendNotification(session, autoCue);
+      const cueMsg: TelemetryServerMessage = {
+        type: "coaching:notification",
+        sessionId: msg.sessionId,
+        notification: autoCue,
+        serverTs: nowMs,
+      };
+      this.broadcast(session, cueMsg);
+      emitted.push(cueMsg);
+    }
+
+    return emitted;
+  }
+
+  private appendNotification(session: InternalSession, notification: CoachingNotification): void {
+    session.notifications.unshift(notification);
+    if (session.notifications.length > MAX_NOTIFICATIONS) {
+      session.notifications.length = MAX_NOTIFICATIONS;
+    }
   }
 
   deleteSession(userId: string, sessionId: string): boolean {

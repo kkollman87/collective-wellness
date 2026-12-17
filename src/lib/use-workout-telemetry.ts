@@ -2,13 +2,18 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  buildAutomaticCoachingCue,
   buildZoneGuidance,
   classifyHeartRateZone,
   computeHeartRateZones,
   createInitialTelemetrySummary,
+  defaultCoachingMetadata,
   DEFAULT_MAX_HR,
   TELEMETRY_PROTOCOL,
   type ActiveTelemetrySummary,
+  type CoachingNotification,
+  type CoachingNotificationKind,
+  type CoachingNotificationPriority,
   type HeartRateZoneNumber,
   type HeartRateZoneSpec,
   type TelemetryClientMessage,
@@ -33,6 +38,7 @@ export function useWorkoutTelemetry(options?: {
   const [zones, setZones] = useState<HeartRateZoneSpec[]>(() => computeHeartRateZones(defaultMaxHr));
   const [activeZone, setActiveZone] = useState<TelemetryZoneClassification | null>(null);
   const [guidance, setGuidance] = useState<TelemetryZoneGuidance | null>(null);
+  const [notifications, setNotifications] = useState<CoachingNotification[]>([]);
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState<string>("");
 
@@ -41,39 +47,69 @@ export function useWorkoutTelemetry(options?: {
   const sessionIdRef = useRef<string | null>(null);
   const bpmSumRef = useRef<number>(0);
 
-  const applyServerMessage = useCallback((msg: TelemetryServerMessage) => {
-    if (msg.type === "session:ack") {
-      setSummary(msg.summary);
-      setZones(msg.zones);
-      setTransport(msg.transport);
-      setErrorMessage("");
-      return;
-    }
-    if (msg.type === "telemetry:frame") {
-      setSummary(msg.summary);
-      setActiveZone(msg.zone);
-      setGuidance(msg.guidance);
-      setLatencyMs(msg.latencyMs);
-      setErrorMessage("");
-      return;
-    }
-    if (msg.type === "zone:guidance") {
-      setSummary(msg.summary);
-      setGuidance(msg.guidance);
-      return;
-    }
-    if (msg.type === "session:summary") {
-      setSummary(msg.summary);
-      return;
-    }
-    if (msg.type === "pong") {
-      setLatencyMs(msg.rttHintMs);
-      return;
-    }
-    if (msg.type === "error") {
-      setErrorMessage(msg.message);
-    }
+  const upsertNotification = useCallback((incoming: CoachingNotification) => {
+    setNotifications((prev) => {
+      const idx = prev.findIndex((item) => item.id === incoming.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = { ...next[idx], ...incoming };
+        return next;
+      }
+      return [incoming, ...prev].slice(0, 40);
+    });
   }, []);
+
+  const applyServerMessage = useCallback(
+    (msg: TelemetryServerMessage) => {
+      if (msg.type === "session:ack") {
+        setSummary(msg.summary);
+        setZones(msg.zones);
+        if (Array.isArray(msg.notifications) && msg.notifications.length > 0) {
+          setNotifications(msg.notifications);
+        }
+        setTransport(msg.transport);
+        setErrorMessage("");
+        return;
+      }
+      if (msg.type === "telemetry:frame") {
+        setSummary(msg.summary);
+        setActiveZone(msg.zone);
+        setGuidance(msg.guidance);
+        setLatencyMs(msg.latencyMs);
+        setErrorMessage("");
+        return;
+      }
+      if (msg.type === "zone:guidance") {
+        setSummary(msg.summary);
+        setGuidance(msg.guidance);
+        return;
+      }
+      if (msg.type === "coaching:notification") {
+        upsertNotification(msg.notification);
+        return;
+      }
+      if (msg.type === "coaching:acknowledged") {
+        setNotifications((prev) =>
+          prev.map((item) =>
+            item.id === msg.notificationId ? { ...item, acknowledged: true } : item,
+          ),
+        );
+        return;
+      }
+      if (msg.type === "session:summary") {
+        setSummary(msg.summary);
+        return;
+      }
+      if (msg.type === "pong") {
+        setLatencyMs(msg.rttHintMs);
+        return;
+      }
+      if (msg.type === "error") {
+        setErrorMessage(msg.message);
+      }
+    },
+    [upsertNotification],
+  );
 
   const disconnect = useCallback(() => {
     if (wsRef.current) {
@@ -137,6 +173,8 @@ export function useWorkoutTelemetry(options?: {
         bind("session:ack");
         bind("telemetry:frame");
         bind("zone:guidance");
+        bind("coaching:notification");
+        bind("coaching:acknowledged");
         bind("session:summary");
         es.onerror = () => {
           es.close();
@@ -251,6 +289,34 @@ export function useWorkoutTelemetry(options?: {
       }
 
       // Local deterministic update when signed out / offline
+      if (msg.type === "coaching:send") {
+        const defaults = defaultCoachingMetadata(msg.kind);
+        upsertNotification({
+          id: `local-coach-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          sessionId: msg.sessionId,
+          kind: msg.kind,
+          senderName: msg.senderName || defaults.senderName,
+          senderRole: defaults.senderRole,
+          title: msg.title || defaults.title,
+          message: msg.message,
+          exerciseName: msg.exerciseName ?? defaultActivity,
+          zoneHint: msg.zoneHint ?? defaultTargetZone,
+          priority: msg.priority ?? defaults.priority,
+          createdAtMs: Date.now(),
+          acknowledged: false,
+        });
+        return;
+      }
+
+      if (msg.type === "coaching:ack") {
+        setNotifications((prev) =>
+          prev.map((item) =>
+            item.id === msg.notificationId ? { ...item, acknowledged: true } : item,
+          ),
+        );
+        return;
+      }
+
       setSummary((current) => {
         const base =
           current ??
@@ -292,12 +358,21 @@ export function useWorkoutTelemetry(options?: {
           setActiveZone(z);
           setGuidance(buildZoneGuidance(z.zone, base.targetZone, base.maxHr));
           setLatencyMs(1);
+          const autoCue = buildAutomaticCoachingCue({
+            sessionId: base.sessionId,
+            zone: z,
+            targetZone: base.targetZone,
+            activityType: base.activityType,
+            sampleCount: nextCount,
+            cadenceRpm: msg.cadenceRpm,
+          });
+          if (autoCue) upsertNotification(autoCue);
           return nextSummary;
         }
         return base;
       });
     },
-    [defaultActivity, defaultMaxHr, defaultTargetZone, sendUpstreamHttp, transport],
+    [defaultActivity, defaultMaxHr, defaultTargetZone, sendUpstreamHttp, transport, upsertNotification],
   );
 
   const sendSample = useCallback(
@@ -343,6 +418,49 @@ export function useWorkoutTelemetry(options?: {
     disconnect();
   }, [disconnect, sendClientMessage]);
 
+  const sendCoachingNotification = useCallback(
+    (input: {
+      kind: CoachingNotificationKind;
+      message: string;
+      senderName?: string;
+      title?: string;
+      exerciseName?: string | null;
+      zoneHint?: HeartRateZoneNumber | null;
+      priority?: CoachingNotificationPriority;
+    }) => {
+      const sessionId = sessionIdRef.current || "active-workout";
+      void sendClientMessage({
+        type: "coaching:send",
+        sessionId,
+        kind: input.kind,
+        senderName: input.senderName,
+        title: input.title,
+        message: input.message,
+        exerciseName: input.exerciseName,
+        zoneHint: input.zoneHint,
+        priority: input.priority,
+      });
+    },
+    [sendClientMessage],
+  );
+
+  const acknowledgeNotification = useCallback(
+    (notificationId: string) => {
+      const sessionId = sessionIdRef.current || "active-workout";
+      setNotifications((prev) =>
+        prev.map((item) => (item.id === notificationId ? { ...item, acknowledged: true } : item)),
+      );
+      void sendClientMessage({ type: "coaching:ack", sessionId, notificationId });
+    },
+    [sendClientMessage],
+  );
+
+  const clearNotifications = useCallback(() => {
+    setNotifications([]);
+  }, []);
+
+  const unreadNotificationCount = notifications.filter((item) => !item.acknowledged).length;
+
   return {
     transport,
     connected: transport === "websocket" || transport === "sse-duplex" || transport === "local",
@@ -350,11 +468,16 @@ export function useWorkoutTelemetry(options?: {
     zones,
     activeZone,
     guidance,
+    notifications,
+    unreadNotificationCount,
     latencyMs,
     errorMessage,
     startSession,
     sendSample,
     setTargetZone,
+    sendCoachingNotification,
+    acknowledgeNotification,
+    clearNotifications,
     togglePause,
     endSession,
   };

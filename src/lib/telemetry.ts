@@ -62,6 +62,25 @@ export type ActiveTelemetrySummary = {
   latestPowerWatts: number | null;
 };
 
+export type CoachingNotificationKind = "trainer_nudge" | "form_reminder" | "peer_encouragement";
+
+export type CoachingNotificationPriority = "info" | "focus" | "celebration";
+
+export type CoachingNotification = {
+  id: string;
+  sessionId: string;
+  kind: CoachingNotificationKind;
+  senderName: string;
+  senderRole: "Trainer" | "Form Coach" | "Community Peer";
+  title: string;
+  message: string;
+  exerciseName?: string | null;
+  zoneHint?: HeartRateZoneNumber | null;
+  priority: CoachingNotificationPriority;
+  createdAtMs: number;
+  acknowledged?: boolean;
+};
+
 export type TelemetryClientMessage =
   | {
       type: "session:start";
@@ -89,6 +108,22 @@ export type TelemetryClientMessage =
       targetZone: HeartRateZoneNumber;
     }
   | {
+      type: "coaching:send";
+      sessionId: string;
+      kind: CoachingNotificationKind;
+      senderName?: string;
+      title?: string;
+      message: string;
+      exerciseName?: string | null;
+      zoneHint?: HeartRateZoneNumber | null;
+      priority?: CoachingNotificationPriority;
+    }
+  | {
+      type: "coaching:ack";
+      sessionId: string;
+      notificationId: string;
+    }
+  | {
       type: "session:pause" | "session:resume" | "session:end";
       sessionId: string;
     }
@@ -105,6 +140,7 @@ export type TelemetryServerMessage =
       connectedClients: number;
       summary: ActiveTelemetrySummary;
       zones: HeartRateZoneSpec[];
+      notifications?: CoachingNotification[];
       serverTs: number;
     }
   | {
@@ -122,6 +158,18 @@ export type TelemetryServerMessage =
       sessionId: string;
       guidance: TelemetryZoneGuidance;
       summary: ActiveTelemetrySummary;
+      serverTs: number;
+    }
+  | {
+      type: "coaching:notification";
+      sessionId: string;
+      notification: CoachingNotification;
+      serverTs: number;
+    }
+  | {
+      type: "coaching:acknowledged";
+      sessionId: string;
+      notificationId: string;
       serverTs: number;
     }
   | {
@@ -347,9 +395,172 @@ export function validateTelemetryClientMessage(
     };
   }
 
+  if (type === "coaching:send") {
+    if (!isValidCoachingKind(obj.kind)) {
+      return {
+        ok: false,
+        error: "kind must be trainer_nudge, form_reminder, or peer_encouragement.",
+      };
+    }
+    const message = typeof obj.message === "string" ? obj.message.trim().slice(0, 280) : "";
+    if (!message) {
+      return { ok: false, error: "Coaching notification message is required." };
+    }
+    const priority: CoachingNotificationPriority | undefined =
+      obj.priority === "info" || obj.priority === "focus" || obj.priority === "celebration"
+        ? obj.priority
+        : undefined;
+    return {
+      ok: true,
+      message: {
+        type: "coaching:send",
+        sessionId,
+        kind: obj.kind,
+        senderName: typeof obj.senderName === "string" ? obj.senderName.trim().slice(0, 60) : undefined,
+        title: typeof obj.title === "string" ? obj.title.trim().slice(0, 80) : undefined,
+        message,
+        exerciseName: typeof obj.exerciseName === "string" ? obj.exerciseName.trim().slice(0, 80) : null,
+        zoneHint: isValidZoneNumber(obj.zoneHint) ? obj.zoneHint : null,
+        priority,
+      },
+    };
+  }
+
+  if (type === "coaching:ack") {
+    const notificationId =
+      typeof obj.notificationId === "string" ? obj.notificationId.trim().slice(0, 80) : "";
+    if (!notificationId) {
+      return { ok: false, error: "notificationId is required." };
+    }
+    return {
+      ok: true,
+      message: { type: "coaching:ack", sessionId, notificationId },
+    };
+  }
+
   if (type === "session:pause" || type === "session:resume" || type === "session:end") {
     return { ok: true, message: { type, sessionId } };
   }
 
   return { ok: false, error: `Unsupported telemetry message type: ${type || "(empty)"}` };
+}
+
+export function isValidCoachingKind(value: unknown): value is CoachingNotificationKind {
+  return value === "trainer_nudge" || value === "form_reminder" || value === "peer_encouragement";
+}
+
+export function defaultCoachingMetadata(kind: CoachingNotificationKind): {
+  senderName: string;
+  senderRole: CoachingNotification["senderRole"];
+  title: string;
+  priority: CoachingNotificationPriority;
+} {
+  if (kind === "trainer_nudge") {
+    return {
+      senderName: "Coach Elena",
+      senderRole: "Trainer",
+      title: "Trainer Pacing Nudge",
+      priority: "focus",
+    };
+  }
+  if (kind === "form_reminder") {
+    return {
+      senderName: "Movement Form Coach",
+      senderRole: "Form Coach",
+      title: "Live Form Check",
+      priority: "info",
+    };
+  }
+  return {
+    senderName: "Maya from Circle",
+    senderRole: "Community Peer",
+    title: "Live Peer Encouragement",
+    priority: "celebration",
+  };
+}
+
+export const COACHING_QUICK_PRESETS: ReadonlyArray<{
+  id: string;
+  kind: CoachingNotificationKind;
+  senderName: string;
+  title: string;
+  message: string;
+  priority: CoachingNotificationPriority;
+}> = [
+  {
+    id: "preset-trainer-pace",
+    kind: "trainer_nudge",
+    senderName: "Coach Elena",
+    title: "Dial In Tempo",
+    message: "Strong output — hold steady nasal breathing and keep shoulders relaxed on the next interval.",
+    priority: "focus",
+  },
+  {
+    id: "preset-form-brace",
+    kind: "form_reminder",
+    senderName: "Movement Form Coach",
+    title: "Core & Spine Cue",
+    message: "Brace ribs over pelvis, pack shoulder blades down, and drive smoothly through mid-foot.",
+    priority: "info",
+  },
+  {
+    id: "preset-peer-cheer",
+    kind: "peer_encouragement",
+    senderName: "Devon (Running Crew)",
+    title: "Crew High-Five",
+    message: "You're crushing this session! Keep that rhythm rolling all the way through the finish!",
+    priority: "celebration",
+  },
+];
+
+export function buildAutomaticCoachingCue(input: {
+  sessionId: string;
+  zone: TelemetryZoneClassification;
+  targetZone: HeartRateZoneNumber;
+  activityType: string;
+  sampleCount: number;
+  cadenceRpm?: number | null;
+  nowMs?: number;
+}): CoachingNotification | null {
+  const nowMs = input.nowMs ?? Date.now();
+
+  if (input.zone.zone > input.targetZone) {
+    return {
+      id: `auto-nudge-${input.sampleCount}-${nowMs}`,
+      sessionId: input.sessionId,
+      kind: "trainer_nudge",
+      senderName: "Coach Elena",
+      senderRole: "Trainer",
+      title: `Zone ${input.zone.zone} Pacing Nudge`,
+      message: `Heart rate climbed into Zone ${input.zone.zone} (${input.zone.name}). Lengthen your exhale and ease pace slightly to settle into Zone ${input.targetZone}.`,
+      exerciseName: input.activityType,
+      zoneHint: input.targetZone,
+      priority: "focus",
+      createdAtMs: nowMs,
+      acknowledged: false,
+    };
+  }
+
+  if (input.sampleCount === 1 || input.sampleCount % 3 === 0) {
+    const cadenceCue =
+      input.cadenceRpm && input.cadenceRpm >= 95
+        ? "Quick turnover detected — keep your torso tall and soften foot strike."
+        : "Check posture: crown tall, jaw unclenched, ribs stacked over hips.";
+    return {
+      id: `auto-form-${input.sampleCount}-${nowMs}`,
+      sessionId: input.sessionId,
+      kind: "form_reminder",
+      senderName: "Movement Form Coach",
+      senderRole: "Form Coach",
+      title: `${input.activityType} Form Check`,
+      message: cadenceCue,
+      exerciseName: input.activityType,
+      zoneHint: input.zone.zone,
+      priority: "info",
+      createdAtMs: nowMs,
+      acknowledged: false,
+    };
+  }
+
+  return null;
 }
