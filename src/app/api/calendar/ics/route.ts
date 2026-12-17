@@ -1,23 +1,11 @@
 import { cookies } from "next/headers";
-import { createSchemaHealer, handleApiError, NO_STORE_HEADERS, parseJsonObject } from "../../../../lib/api-error";
+import { handleApiError, NO_STORE_HEADERS, parseJsonObject } from "../../../../lib/api-error";
+import { withCalendarSchemaHeal } from "../../../../lib/calendar-db";
 import { sql } from "../../../../lib/db";
 import { isSafeExternalIcsUrl, parseIcsFeed } from "../../../../lib/ics-parser";
 import { SESSION_COOKIE, verifySessionToken } from "../../../../lib/session";
 
 const MAX_ICS_BYTES = 512 * 1024;
-
-const withCalendarSchemaHeal = createSchemaHealer(async () => {
-  await sql`CREATE TABLE IF NOT EXISTS user_calendar_sync (
-    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-    google_connected BOOLEAN NOT NULL DEFAULT FALSE,
-    google_events JSONB NOT NULL DEFAULT '[]'::jsonb,
-    ics_url TEXT,
-    ics_calendar_name TEXT,
-    ics_events JSONB NOT NULL DEFAULT '[]'::jsonb,
-    synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-  )`;
-});
 
 async function sessionUserId() {
   const store = await cookies();
@@ -59,7 +47,11 @@ export async function POST(request: Request) {
       let feedResponse: Response;
       try {
         feedResponse = await fetch(storedUrl, {
-          headers: { Accept: "text/calendar, text/plain;q=0.9, */*;q=0.1" },
+          headers: {
+            Accept: "text/calendar, text/plain;q=0.9, */*;q=0.1",
+            "User-Agent": "CollectiveWellness-CalendarSync/1.0",
+          },
+          redirect: "follow",
           cache: "no-store",
           signal: AbortSignal.timeout(8000),
         });
@@ -68,6 +60,16 @@ export async function POST(request: Request) {
           { error: "Unable to reach that ICS feed URL. Check the link and try again." },
           { status: 502, headers: NO_STORE_HEADERS },
         );
+      }
+
+      if (feedResponse.url) {
+        const redirectedCheck = isSafeExternalIcsUrl(feedResponse.url);
+        if (!redirectedCheck.ok) {
+          return Response.json(
+            { error: "ICS feed redirected to an unsafe host." },
+            { status: 400, headers: NO_STORE_HEADERS },
+          );
+        }
       }
 
       if (!feedResponse.ok) {

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import CalendarSyncPanel from "../../components/calendar/calendar-sync-panel";
 import { BreathingExercise, BreathingExerciseModal } from "../../components/habits/breathing-exercise";
+import MindfulnessJournal from "../../components/habits/mindfulness-journal";
 import { getLocalCalendarDate } from "../../lib-date";
 import { formatAgendaTime } from "../../lib/calendar-agenda";
 import { dailyMeditations, meditationEmbedUrl, meditationWatchUrl } from "../../lib/mindfulness";
@@ -243,6 +244,8 @@ export default function MindfulnessRecovery() {
           <h2>Sync Google Calendar or ICS feeds to your Today Hub briefing</h2>
           <CalendarSyncPanel returnTo="/mindfulness#calendar" />
         </section>
+
+        <MindfulnessJournal />
 
         <section className="daily-meditations">
           <div className="meditation-heading">

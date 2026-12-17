@@ -6,6 +6,7 @@ import ActivityLogger from "./activity-logger";
 import BodyCompositionCard from "./body-composition-card";
 import ExerciseFormDiagram from "./exercise-form-diagram";
 import FiveWeekTracker from "./five-week-tracker";
+import LiveTelemetryPanel from "./live-telemetry-panel";
 import RealtimeAnalyticsPanel from "../analytics/realtime-analytics-panel";
 import type { LoggedActivity } from "../../lib/activities";
 import {
@@ -773,6 +774,8 @@ export default function WorkoutPlanner() {
           initialServerActivities={serverActivities}
           workoutAnalytics={analytics}
         />
+
+        <LiveTelemetryPanel activityType={fitnessGoals.primaryModality} />
 
         <BodyCompositionCard
           userScope={userScope}

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { NO_STORE_HEADERS } from "../../../../../lib/api-error";
+import { isHttpsRequest } from "../../../../../lib/calendar-db";
 import { SESSION_COOKIE, verifySessionToken } from "../../../../../lib/session";
 
 const CALENDAR_OAUTH_COOKIE = "cw_google_cal_oauth";
@@ -44,7 +45,7 @@ export async function GET(request: Request) {
 
     store.set(CALENDAR_OAUTH_COOKIE, JSON.stringify({ state, returnTo }), {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: isHttpsRequest(request, url),
       sameSite: "lax",
       path: "/",
       maxAge: 600,

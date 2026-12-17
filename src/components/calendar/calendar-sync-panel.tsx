@@ -11,9 +11,18 @@ import {
   type CalendarAppointment,
 } from "../../lib/calendar-agenda";
 import { parseIcsFeed } from "../../lib/ics-parser";
+import { useTimeFormat } from "../../lib/use-time-format";
+
+const GOOGLE_CAL_STATUS_KEY = "collective-wellness:google-calendar-connected";
+
+function googleCalStorageKey(scope?: string | null): string {
+  const trimmed = typeof scope === "string" ? scope.trim().toLowerCase() : "";
+  return trimmed ? `${GOOGLE_CAL_STATUS_KEY}:${trimmed}` : GOOGLE_CAL_STATUS_KEY;
+}
 
 type CalendarEventsApiResponse = {
   googleConnected?: boolean;
+  icsConnected?: boolean;
   icsUrl?: string | null;
   icsCalendarName?: string | null;
   appointments?: CalendarAppointment[];
@@ -23,6 +32,7 @@ type IcsSyncApiResponse = {
   ok?: boolean;
   error?: string;
   count?: number;
+  icsUrl?: string | null;
   calendarName?: string;
   appointments?: CalendarAppointment[];
 };
@@ -43,8 +53,10 @@ function mergeCalendarAppointments(
 export default function CalendarSyncPanel({ returnTo = "/settings#calendar" }: { returnTo?: string }) {
   const { user, ready } = useAuth();
   const userScope = user?.id ?? user?.email ?? null;
+  const timeFormat = useTimeFormat();
 
   const [googleConnected, setGoogleConnected] = useState(false);
+  const [icsConnected, setIcsConnected] = useState(false);
   const [icsUrl, setIcsUrl] = useState("");
   const [icsCalendarName, setIcsCalendarName] = useState("");
   const [showPasteIcs, setShowPasteIcs] = useState(false);
@@ -67,7 +79,8 @@ export default function CalendarSyncPanel({ returnTo = "/settings#calendar" }: {
     async function hydrate() {
       const localAppts = loadSyncedCalendarAppointments(window.localStorage, userScope);
       let resolvedAppts = localAppts;
-      let resolvedGoogle = false;
+      let resolvedGoogle = window.localStorage.getItem(googleCalStorageKey(userScope)) === "1";
+      let resolvedIcsConnected = localAppts.some((item) => item.id.startsWith("ics-"));
       let resolvedIcsUrl = "";
       let resolvedName = "";
 
@@ -75,14 +88,27 @@ export default function CalendarSyncPanel({ returnTo = "/settings#calendar" }: {
       const syncedParam = params.get("calendarSynced");
       const errorParam = params.get("calendarError");
       if (syncedParam === "google") {
+        resolvedGoogle = true;
+        window.localStorage.setItem(googleCalStorageKey(userScope), "1");
         setStatusWarning(false);
         setStatusMessage("Google Calendar connected and synced to your Today Hub briefing.");
       } else if (errorParam === "google-calendar-not-configured") {
         setStatusWarning(true);
         setStatusMessage("Google Calendar OAuth needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET configured. You can still sync any ICS feed below.");
+      } else if (errorParam === "google-calendar-api-denied") {
+        setStatusWarning(true);
+        setStatusMessage("Google Calendar API permission was denied. Re-authorize read-only calendar access or use an ICS feed.");
       } else if (errorParam) {
         setStatusWarning(true);
         setStatusMessage("Google Calendar authorization could not be completed. Please try again or use an ICS feed.");
+      }
+
+      if ((syncedParam || errorParam) && typeof window.history?.replaceState === "function") {
+        params.delete("calendarSynced");
+        params.delete("calendarError");
+        const remaining = params.toString();
+        const nextUrl = `${window.location.pathname}${remaining ? `?${remaining}` : ""}${window.location.hash}`;
+        window.history.replaceState(null, "", nextUrl);
       }
 
       if (userScope) {
@@ -94,9 +120,19 @@ export default function CalendarSyncPanel({ returnTo = "/settings#calendar" }: {
           });
           if (response.ok) {
             const data = (await response.json()) as CalendarEventsApiResponse;
-            resolvedGoogle = Boolean(data.googleConnected);
+            if (typeof data.googleConnected === "boolean") {
+              resolvedGoogle = syncedParam === "google" ? true : data.googleConnected;
+              if (resolvedGoogle) {
+                window.localStorage.setItem(googleCalStorageKey(userScope), "1");
+              } else {
+                window.localStorage.removeItem(googleCalStorageKey(userScope));
+              }
+            }
             resolvedIcsUrl = data.icsUrl ?? "";
             resolvedName = data.icsCalendarName ?? "";
+            resolvedIcsConnected = Boolean(
+              data.icsConnected || resolvedIcsUrl || (Array.isArray(data.appointments) && data.appointments.some((a) => a.id.startsWith("ics-"))),
+            );
             if (Array.isArray(data.appointments) && data.appointments.length > 0) {
               resolvedAppts = mergeCalendarAppointments(data.appointments, localAppts);
               saveSyncedCalendarAppointments(resolvedAppts, window.localStorage, userScope);
@@ -110,6 +146,7 @@ export default function CalendarSyncPanel({ returnTo = "/settings#calendar" }: {
 
       if (controller.signal.aborted) return;
       setGoogleConnected(resolvedGoogle);
+      setIcsConnected(resolvedIcsConnected);
       setIcsUrl(resolvedIcsUrl);
       setIcsCalendarName(resolvedName);
       setAppointments(resolvedAppts);
@@ -161,6 +198,13 @@ export default function CalendarSyncPanel({ returnTo = "/settings#calendar" }: {
       const merged = mergeCalendarAppointments(data.appointments, appointments);
       saveSyncedCalendarAppointments(merged, window.localStorage, userScope);
       setAppointments(merged);
+      setIcsConnected(true);
+      if (typeof data.icsUrl === "string" && data.icsUrl) {
+        setIcsUrl(data.icsUrl);
+      }
+      if (typeof data.calendarName === "string" && data.calendarName && !icsCalendarName.trim()) {
+        setIcsCalendarName(data.calendarName);
+      }
       broadcastCalendarUpdate(merged);
       setRawIcsText("");
       setStatusMessage(
@@ -195,12 +239,35 @@ export default function CalendarSyncPanel({ returnTo = "/settings#calendar" }: {
     event.target.value = "";
   }
 
+  async function disconnectGoogleCalendar() {
+    setBusy(true);
+    setStatusWarning(false);
+    window.localStorage.removeItem(googleCalStorageKey(userScope));
+    const remaining = appointments.filter((item) => !item.id.startsWith("gcal-"));
+    saveSyncedCalendarAppointments(remaining, window.localStorage, userScope);
+    setAppointments(remaining);
+    setGoogleConnected(false);
+    broadcastCalendarUpdate(remaining);
+
+    if (userScope) {
+      try {
+        await fetch("/api/calendar/events?provider=google", { method: "DELETE", credentials: "same-origin" });
+      } catch {
+        /* local state already cleared */
+      }
+    }
+    setStatusMessage("Google Calendar disconnected.");
+    setBusy(false);
+  }
+
   async function clearSyncedCalendar() {
     setBusy(true);
     setStatusWarning(false);
+    window.localStorage.removeItem(googleCalStorageKey(userScope));
     saveSyncedCalendarAppointments([], window.localStorage, userScope);
     setAppointments([]);
     setGoogleConnected(false);
+    setIcsConnected(false);
     setIcsUrl("");
     broadcastCalendarUpdate([]);
 
@@ -236,11 +303,30 @@ export default function CalendarSyncPanel({ returnTo = "/settings#calendar" }: {
           >
             {googleConnected ? "Refresh Google Calendar ↗" : "Connect Google Calendar ↗"}
           </a>
+          {googleConnected && (
+            <button
+              type="button"
+              className="secondary-button"
+              data-testid="google-calendar-disconnect-btn"
+              disabled={busy}
+              onClick={() => void disconnectGoogleCalendar()}
+            >
+              Disconnect
+            </button>
+          )}
         </div>
       </div>
 
       <div className="calendar-ics-block">
-        <span className="module-tag">ICS FEED SYNC (APPLE, OUTLOOK, GOOGLE SECRET ICS)</span>
+        <div className="calendar-ics-head">
+          <span className="module-tag">ICS FEED SYNC (APPLE, OUTLOOK, GOOGLE SECRET ICS)</span>
+          <span
+            className={icsConnected ? "today-progress-pill" : "agenda-source-pill calendar"}
+            data-testid="ics-sync-status"
+          >
+            {icsConnected ? "Synced ✓" : "Not synced"}
+          </span>
+        </div>
         <form
           className="calendar-ics-form"
           onSubmit={(event) => {
@@ -251,9 +337,11 @@ export default function CalendarSyncPanel({ returnTo = "/settings#calendar" }: {
           <label className="fasting-picker calendar-url-field">
             ICS calendar feed URL
             <input
-              type="url"
+              type="text"
+              inputMode="url"
               aria-label="ICS calendar feed URL"
-              placeholder="https://calendar.example.com/basic.ics"
+              data-testid="ics-url-input"
+              placeholder="https://calendar.example.com/basic.ics or webcal://..."
               value={icsUrl}
               onChange={(event) => setIcsUrl(event.target.value)}
             />
@@ -359,7 +447,7 @@ export default function CalendarSyncPanel({ returnTo = "/settings#calendar" }: {
                   <span className="agenda-source-pill calendar">{appt.calendarName}</span>
                 </div>
                 <small className="agenda-item-meta">
-                  {appt.localDate} · {formatAgendaTime(appt.startTime)}
+                  {appt.localDate} · {formatAgendaTime(appt.startTime, timeFormat)}
                   {appt.location ? ` · ${appt.location}` : ""}
                 </small>
               </li>

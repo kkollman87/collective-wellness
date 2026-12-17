@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
-import { createSchemaHealer, handleApiError, NO_STORE_HEADERS, parseJsonObject } from "../../../../lib/api-error";
+import { handleApiError, NO_STORE_HEADERS, parseJsonObject } from "../../../../lib/api-error";
 import type { CalendarAppointment } from "../../../../lib/calendar-agenda";
+import { withCalendarSchemaHeal } from "../../../../lib/calendar-db";
 import { sql } from "../../../../lib/db";
 import { SESSION_COOKIE, verifySessionToken } from "../../../../lib/session";
 
@@ -12,19 +13,6 @@ type CalendarSyncRow = {
   ics_events: CalendarAppointment[] | null;
   synced_at: string | null;
 };
-
-const withCalendarSchemaHeal = createSchemaHealer(async () => {
-  await sql`CREATE TABLE IF NOT EXISTS user_calendar_sync (
-    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-    google_connected BOOLEAN NOT NULL DEFAULT FALSE,
-    google_events JSONB NOT NULL DEFAULT '[]'::jsonb,
-    ics_url TEXT,
-    ics_calendar_name TEXT,
-    ics_events JSONB NOT NULL DEFAULT '[]'::jsonb,
-    synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-  )`;
-});
 
 async function sessionUserId() {
   const store = await cookies();
@@ -77,6 +65,7 @@ export async function GET() {
       {
         connectedProviders,
         googleConnected: Boolean(row?.google_connected),
+        icsConnected: Boolean(row?.ics_url || (Array.isArray(row?.ics_events) && row.ics_events.length > 0)),
         icsUrl: row?.ics_url ?? null,
         icsCalendarName: row?.ics_calendar_name ?? null,
         syncedAt: row?.synced_at ?? null,

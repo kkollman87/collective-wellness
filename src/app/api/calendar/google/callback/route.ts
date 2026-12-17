@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { createSchemaHealer, extractPgCode, NO_STORE_HEADERS } from "../../../../../lib/api-error";
+import { extractPgCode, NO_STORE_HEADERS } from "../../../../../lib/api-error";
+import { isHttpsRequest, withCalendarSchemaHeal } from "../../../../../lib/calendar-db";
 import { sql } from "../../../../../lib/db";
 import { normalizeGoogleCalendarEvents, type GoogleCalendarApiEvent } from "../../../../../lib/ics-parser";
 import { SESSION_COOKIE, verifySessionToken } from "../../../../../lib/session";
@@ -11,19 +12,6 @@ type CalendarOAuthState = {
   state: string;
   returnTo: string;
 };
-
-const withCalendarSchemaHeal = createSchemaHealer(async () => {
-  await sql`CREATE TABLE IF NOT EXISTS user_calendar_sync (
-    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-    google_connected BOOLEAN NOT NULL DEFAULT FALSE,
-    google_events JSONB NOT NULL DEFAULT '[]'::jsonb,
-    ics_url TEXT,
-    ics_calendar_name TEXT,
-    ics_events JSONB NOT NULL DEFAULT '[]'::jsonb,
-    synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-  )`;
-});
 
 function redirectWithStatus(origin: string, returnTo: string, param: string, value: string) {
   const base = returnTo.split("#")[0] || "/settings";
@@ -44,7 +32,7 @@ export async function GET(request: Request) {
     const rawState = store.get(CALENDAR_OAUTH_COOKIE)?.value;
     store.set(CALENDAR_OAUTH_COOKIE, "", {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: isHttpsRequest(request, requestUrl),
       sameSite: "lax",
       path: "/",
       maxAge: 0,
@@ -118,10 +106,16 @@ export async function GET(request: Request) {
       signal: AbortSignal.timeout(8000),
     });
 
-    const eventsPayload = (await eventsRes.json().catch(() => ({}))) as {
-      items?: GoogleCalendarApiEvent[];
-      timeZone?: string;
-    };
+    if (eventsRes.status === 401 || eventsRes.status === 403) {
+      return redirectWithStatus(requestUrl.origin, returnTo, "calendarError", "google-calendar-api-denied");
+    }
+
+    const eventsPayload = eventsRes.ok
+      ? ((await eventsRes.json().catch(() => ({}))) as {
+          items?: GoogleCalendarApiEvent[];
+          timeZone?: string;
+        })
+      : { items: [] };
 
     const normalized = normalizeGoogleCalendarEvents(
       Array.isArray(eventsPayload.items) ? eventsPayload.items : [],
