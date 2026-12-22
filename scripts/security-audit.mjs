@@ -74,6 +74,19 @@ checkFile("src/app/api/sync/route.ts", [
   { label: "sets no-store cache headers", pattern: /NO_STORE_HEADERS/ },
 ]);
 
+checkFile("src/lib/coach-crypto.ts", [
+  { label: "uses PBKDF2-SHA256 client key derivation", pattern: /PBKDF2/ },
+  { label: "derives non-extractable AES-GCM-256 CryptoKey", pattern: /name:\s*["']AES-GCM["'],\s*length:\s*256[\s\S]*?false/ },
+  { label: "uses cryptographically random salt and IV", pattern: /getRandomValues\(/ },
+]);
+
+checkFile("src/app/api/coach/chat/route.ts", [
+  { label: "authenticates AI coach endpoints via session token", pattern: /verifySessionToken\(/ },
+  { label: "enforces zero-knowledge request key hygiene", pattern: /assertZeroKnowledgeRequestHygiene\(/ },
+  { label: "enforces strict medical safety guardrails", pattern: /evaluateMedicalGuardrails\([\s\S]*enforceOutputMedicalGuardrails\(/ },
+  { label: "sets no-store cache headers", pattern: /NO_STORE_HEADERS/ },
+]);
+
 // 2. Verify HTTP security headers in next.config.ts.
 checkFile("next.config.ts", [
   { label: "disables X-Powered-By", pattern: /poweredByHeader:\s*false/ },

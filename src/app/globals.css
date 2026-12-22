@@ -1092,3 +1092,44 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .unlisted-wearable-box, .onboarding-pairing-panel { padding: 12px; }
   .wearable-inline-method-select { width: 100%; }
 }
+
+/* AI Health Coach — Zero-Knowledge Vault, Streaming Thread & Medical Disclaimer */
+.coach-page-panel { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.coach-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.coach-header h1 { margin: 4px 0 6px; }
+.coach-disclaimer-banner { padding: 12px 14px; border-radius: 14px; border: 1px solid #e4c3bc; border-left: 4px solid var(--terracotta); background: #fcf3f1; color: #5b2621; font-size: 12.5px; line-height: 1.5; }
+.coach-zk-panel, .coach-chat-panel { padding: 18px 20px; border-radius: 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.coach-zk-panel { background: linear-gradient(135deg, #ffffff 0%, #f8f5ec 65%, #eef4ec 100%); }
+.coach-zk-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.coach-zk-head h2 { margin: 2px 0 4px; font-size: 17px; color: var(--ink); }
+.coach-zk-timestamp { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.coach-zk-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.coach-input { flex: 1 1 220px; min-width: 0; width: 100%; padding: 9px 12px; border-radius: 10px; border: 1px solid #d9d0c1; background: #fff; color: var(--ink); font: inherit; font-size: 13px; box-sizing: border-box; }
+.coach-zk-status { margin: 0; font-size: 12.5px; color: #2b452f; font-weight: 600; }
+.coach-decrypted-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.coach-summary-chip { padding: 10px 12px; border-radius: 12px; background: #fff; border: 1px solid #e4dbc9; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.coach-summary-chip .eyebrow { margin: 0; font-size: 9.5px; }
+.coach-summary-chip strong { font-size: 14px; color: var(--ink); overflow-wrap: anywhere; }
+.coach-summary-chip small { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.coach-prompt-details { font-size: 12px; color: var(--muted); }
+.coach-prompt-details summary { cursor: pointer; font-weight: 600; color: var(--green); }
+.coach-prompt-pre { margin: 8px 0 0; padding: 10px 12px; border-radius: 10px; background: #fbf8f1; border: 1px solid #e5dccb; color: var(--ink); font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; overflow-x: auto; }
+.coach-starter-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.coach-chat-thread { display: flex; flex-direction: column; gap: 10px; min-height: 160px; max-height: 440px; overflow-y: auto; padding: 4px 2px; }
+.coach-empty-state { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.55; }
+.coach-bubble { padding: 12px 14px; border-radius: 14px; border: 1px solid #e5dccb; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.coach-bubble.role-user { background: #f3f7f2; border-color: #c8dcc6; align-self: flex-end; max-width: 86%; }
+.coach-bubble.role-assistant { background: #fff; border-color: #e4dbc9; align-self: flex-start; max-width: 96%; }
+.coach-bubble.is-emergency { background: #fcf2f0; border-color: #e4a9a1; border-left: 4px solid var(--terracotta); }
+.coach-bubble-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--ink); }
+.coach-bubble-body { margin: 0; font-size: 13px; color: #3c3439; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.coach-stream-cursor { display: inline-block; margin-left: 2px; color: var(--green); }
+.coach-chat-form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid #ebe2d3; }
+@media (max-width: 860px) {
+  .coach-decrypted-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .coach-zk-panel, .coach-chat-panel { padding: 14px; }
+  .coach-decrypted-grid { grid-template-columns: 1fr; }
+  .coach-bubble.role-user, .coach-bubble.role-assistant { max-width: 100%; }
+}
