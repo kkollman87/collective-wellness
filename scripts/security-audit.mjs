@@ -87,6 +87,11 @@ checkFile("src/app/api/coach/chat/route.ts", [
   { label: "sets no-store cache headers", pattern: /NO_STORE_HEADERS/ },
 ]);
 
+checkFile("src/app/api/gamification/route.ts", [
+  { label: "authenticates gamification endpoints via session token", pattern: /verifySessionToken\(/ },
+  { label: "sets no-store cache headers", pattern: /NO_STORE_HEADERS/ },
+]);
+
 // 2. Verify HTTP security headers in next.config.ts.
 checkFile("next.config.ts", [
   { label: "disables X-Powered-By", pattern: /poweredByHeader:\s*false/ },
