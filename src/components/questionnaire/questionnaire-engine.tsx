@@ -171,16 +171,31 @@ export default function QuestionnaireEngine({
     };
 
     if (userScope) {
-      fetch("/api/settings", { credentials: "same-origin", cache: "no-store", signal: controller.signal })
-        .then((response) => (response.ok ? response.json() : null))
-        .then((data: SettingsApiPayload | null) => {
+      Promise.all([
+        fetch("/api/settings", { credentials: "same-origin", cache: "no-store", signal: controller.signal })
+          .then((response) => (response.ok ? (response.json() as Promise<SettingsApiPayload>) : null))
+          .catch(() => null),
+        fetch("/api/habits", { credentials: "same-origin", cache: "no-store", signal: controller.signal })
+          .then((response) => (response.ok ? (response.json() as Promise<{ customHabits?: CustomHabitItem[] }>) : null))
+          .catch(() => null),
+      ])
+        .then(([data, habitsData]) => {
           if (controller.signal.aborted) return;
           if (typeof data?.profileVersion === "number") {
             serverVersionRef.current = data.profileVersion;
           }
           if (dirtyRef.current) return;
-          if (data?.onboardingProfile) {
-            const normalized = saveOnboardingProfile(data.onboardingProfile, localStorage, userScope);
+          const base = data?.onboardingProfile
+            ? normalizeOnboardingProfile(data.onboardingProfile)
+            : loadOnboardingProfile(localStorage, userScope);
+          const mergedCustomHabits =
+            Array.isArray(habitsData?.customHabits) ? habitsData.customHabits : base.customHabits;
+          if (data?.onboardingProfile || Array.isArray(habitsData?.customHabits)) {
+            const normalized = saveOnboardingProfile(
+              { ...base, customHabits: mergedCustomHabits },
+              localStorage,
+              userScope,
+            );
             applyHydratedProfile(normalized);
           } else {
             loadLocal();
@@ -529,24 +544,57 @@ export default function QuestionnaireEngine({
     const clean = customHabitInput.trim().replace(/\s+/g, " ").slice(0, 52);
     if (!clean) return;
     const key = slugifyCustomHabitKey(clean);
-    updateProfile((current) => {
-      if (current.customHabits.some((item) => item.key === key || item.label.toLowerCase() === clean.toLowerCase())) {
-        return current;
+    const current = latestProfileRef.current;
+    if (current.customHabits.some((item) => item.key === key || item.label.toLowerCase() === clean.toLowerCase())) {
+      setCustomHabitInput("");
+      return;
+    }
+    const nextItem: CustomHabitItem = { key, label: clean };
+    const nextList = [...current.customHabits, nextItem].slice(0, 12);
+    const nextProfile: Profile = { ...current, customHabits: nextList };
+
+    updateProfile((prev) => {
+      if (prev.customHabits.some((item) => item.key === key || item.label.toLowerCase() === clean.toLowerCase())) {
+        return prev;
       }
-      const next: CustomHabitItem = { key, label: clean };
-      return {
-        ...current,
-        customHabits: [...current.customHabits, next].slice(0, 12),
-      };
+      return { ...prev, customHabits: [...prev.customHabits, nextItem].slice(0, 12) };
     });
     setCustomHabitInput("");
+
+    const saved = saveOnboardingProfile(nextProfile, window.localStorage, userScope);
+    window.dispatchEvent(
+      new CustomEvent<OnboardingProfile>("collective-wellness:profile-updated", { detail: normalizeOnboardingProfile(saved) }),
+    );
+    if (userScope) {
+      void fetch("/api/habits", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "create_habit", habitKey: key, label: clean }),
+      }).catch(() => undefined);
+    }
   }
 
   function handleRemoveCustomHabit(key: string) {
-    updateProfile((current) => ({
-      ...current,
-      customHabits: current.customHabits.filter((item) => item.key !== key),
+    const current = latestProfileRef.current;
+    const nextList = current.customHabits.filter((item) => item.key !== key);
+    const nextProfile: Profile = { ...current, customHabits: nextList };
+
+    updateProfile((prev) => ({
+      ...prev,
+      customHabits: prev.customHabits.filter((item) => item.key !== key),
     }));
+
+    const saved = saveOnboardingProfile(nextProfile, window.localStorage, userScope);
+    window.dispatchEvent(
+      new CustomEvent<OnboardingProfile>("collective-wellness:profile-updated", { detail: normalizeOnboardingProfile(saved) }),
+    );
+    if (userScope) {
+      void fetch(`/api/habits?habitKey=${encodeURIComponent(key)}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      }).catch(() => undefined);
+    }
   }
 
   useEffect(() => {

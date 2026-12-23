@@ -1166,3 +1166,6 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .recipe-advisor-form { grid-template-columns: 1fr; }
   .recipe-advisor-totals { align-items: flex-start; }
 }
+.custom-habit-row-actions { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.custom-habit-remove-btn { border: 1px solid #e2c5be; background: #fcf4f2; color: #7f2d24; border-radius: 999px; padding: 3px 9px; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+.custom-habit-remove-btn:hover { background: #f6e1dc; border-color: var(--terracotta); }

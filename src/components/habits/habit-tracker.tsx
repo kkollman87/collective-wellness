@@ -35,6 +35,7 @@ type HabitsApiResponse = {
   timezone?: string;
   todayKey?: string;
   logs?: HabitCheckInRecord[];
+  customHabits?: CustomHabitItem[];
   deduplicated?: boolean;
 };
 
@@ -144,6 +145,61 @@ export default function HabitTracker() {
     setStatusMessage(`Added custom habit "${clean}" and synced with your questionnaire.`);
 
     if (userScope) {
+      void fetch("/api/habits", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "create_habit", habitKey: key, label: clean }),
+      }).catch(() => undefined);
+
+      void fetch("/api/settings", {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ onboardingProfile: updated }),
+      }).catch(() => undefined);
+    }
+  }
+
+  function handleRemoveCustomHabitInApp(habitKey: string, label: string) {
+    const nextList = customHabits.filter((item) => item.key !== habitKey);
+    setCustomHabits(nextList);
+
+    // Clean up local check state for removed habit
+    setCustomChecks((prev) => {
+      const next: Record<string, boolean> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (!k.startsWith(`${habitKey}:`)) next[k] = v;
+      }
+      try {
+        window.localStorage.setItem(
+          `collective-wellness:custom-habit-checks:${userScope ?? "guest"}`,
+          JSON.stringify(next),
+        );
+      } catch {
+        /* ignore storage quota errors */
+      }
+      return next;
+    });
+
+    const currentProfile = loadOnboardingProfile(window.localStorage, userScope);
+    const updated = saveOnboardingProfile(
+      { ...currentProfile, customHabits: nextList },
+      window.localStorage,
+      userScope,
+    );
+    window.dispatchEvent(
+      new CustomEvent<OnboardingProfile>("collective-wellness:profile-updated", { detail: normalizeOnboardingProfile(updated) }),
+    );
+    setStatusWarning(false);
+    setStatusMessage(`Removed custom habit "${label}" and synced with your questionnaire.`);
+
+    if (userScope) {
+      void fetch(`/api/habits?habitKey=${encodeURIComponent(habitKey)}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      }).catch(() => undefined);
+
       void fetch("/api/settings", {
         method: "PATCH",
         credentials: "same-origin",
@@ -188,6 +244,15 @@ export default function HabitTracker() {
               logsRef.current = merged;
               setLogs(merged);
               if (data.todayKey) setTodayKey(data.todayKey);
+              if (Array.isArray(data.customHabits)) {
+                setCustomHabits(data.customHabits);
+                const currentProfile = loadOnboardingProfile(window.localStorage, userScope);
+                saveOnboardingProfile(
+                  { ...currentProfile, customHabits: data.customHabits },
+                  window.localStorage,
+                  userScope,
+                );
+              }
               return;
             }
           }
@@ -499,9 +564,20 @@ export default function HabitTracker() {
                         />
                         <span>{custom.label}</span>
                       </label>
-                      <span className="sh-status-badge tone-sage">
-                        {checked ? "Done today ✓" : "Custom"}
-                      </span>
+                      <div className="custom-habit-row-actions">
+                        <span className="sh-status-badge tone-sage">
+                          {checked ? "Done today ✓" : "Custom"}
+                        </span>
+                        <button
+                          type="button"
+                          className="custom-habit-remove-btn"
+                          aria-label={`Remove custom habit ${custom.label}`}
+                          data-testid={`habits-remove-custom-${custom.key}`}
+                          onClick={() => handleRemoveCustomHabitInApp(custom.key, custom.label)}
+                        >
+                          Remove ×
+                        </button>
+                      </div>
                     </li>
                   );
                 })}
