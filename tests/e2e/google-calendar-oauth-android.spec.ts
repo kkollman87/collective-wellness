@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("Android WebView triggers native calendar/account permissions, opens Google Calendar OAuth in Chrome Custom Tabs, and syncs via deep link return", async ({
+test("Android WebView triggers native calendar/account permissions, completes Google Calendar OAuth via Chrome Custom Tabs without disallowed_useragent, and persists Connected state across reload", async ({
   page,
 }) => {
   let googleConnected = false;
@@ -94,6 +94,12 @@ test("Android WebView triggers native calendar/account permissions, opens Google
     });
   });
   await page.route("**/api/calendar/events**", async (route) => {
+    if (route.request().method() === "DELETE") {
+      googleConnected = false;
+      calendarEvents = [];
+      await route.fulfill({ json: { ok: true } });
+      return;
+    }
     await route.fulfill({
       json: {
         googleConnected,
@@ -113,6 +119,7 @@ test("Android WebView triggers native calendar/account permissions, opens Google
   // 1. First click: phone permissions declined -> warns cleanly without opening WebView OAuth.
   await page.getByTestId("google-calendar-connect-link").click();
   await expect(page.locator(".calendar-sync-status")).toContainText("Device calendar & account permissions were declined");
+  await expect(page.locator(".calendar-sync-status")).not.toContainText("disallowed_useragent");
   const openedAfterDeny = await page.evaluate(
     () => (window as unknown as { __cwOpenedCustomTabs?: string[] }).__cwOpenedCustomTabs ?? [],
   );
@@ -126,6 +133,7 @@ test("Android WebView triggers native calendar/account permissions, opens Google
 
   await expect(page.getByTestId("native-calendar-permission-status")).toHaveText("Device permissions ✓");
   await expect(page.locator(".calendar-sync-status")).toContainText("Chrome Custom Tabs");
+  await expect(page.locator(".calendar-sync-status")).not.toContainText("disallowed_useragent");
 
   const openedUrls = await page.evaluate(
     () => (window as unknown as { __cwOpenedCustomTabs?: string[] }).__cwOpenedCustomTabs ?? [],
@@ -156,10 +164,89 @@ test("Android WebView triggers native calendar/account permissions, opens Google
 
   await expect(page.getByTestId("google-calendar-status")).toHaveText("Connected ✓");
   await expect(page.getByTestId("calendar-synced-preview")).toContainText("Morning Mobility Check-In");
+
+  // 4. Reload verifies Neon PostgreSQL Connected state and synced appointments persist cleanly.
+  const reloadEvents = page.waitForResponse((res) => res.url().includes("/api/calendar/events") && res.request().method() === "GET");
+  await page.reload();
+  await reloadEvents;
+  await expect(page.getByTestId("google-calendar-status")).toHaveText("Connected ✓");
+  await expect(page.getByTestId("calendar-synced-preview")).toContainText("Morning Mobility Check-In");
+
+  // 5. Disconnect transitions cleanly back to Not connected.
+  await Promise.all([
+    page.waitForResponse((res) => res.url().includes("/api/calendar/events") && res.request().method() === "DELETE"),
+    page.getByTestId("google-calendar-disconnect-btn").click(),
+  ]);
+  await expect(page.getByTestId("google-calendar-status")).toHaveText("Not connected");
 });
 
-test("CalendarSyncPanel displays actionable diagnostics for disallowed_useragent and redirect_uri_mismatch OAuth blocks", async ({
+test("Embedded Android WebView without AndroidNativeBridge falls back to system browser via window.open instead of triggering disallowed_useragent", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    userAgent:
+      "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.0.0 Mobile Safari/537.36",
+  });
+  const page = await context.newPage();
+
+  try {
+    await page.addInitScript(() => {
+      const win = window as unknown as { __cwExternalOpened?: string[] };
+      win.__cwExternalOpened = [];
+      window.open = ((url?: string | URL) => {
+        if (url) win.__cwExternalOpened?.push(String(url));
+        return null;
+      }) as typeof window.open;
+    });
+
+    await page.route("**/api/auth/me", (route) =>
+      route.fulfill({ json: { user: { id: "wv-fallback-1", email: "wv@example.test", displayName: "WV User" } } }),
+    );
+    await page.route("**/api/calendar/events**", (route) =>
+      route.fulfill({ json: { googleConnected: false, icsConnected: false, appointments: [] } }),
+    );
+    await page.route("**/api/mindfulness/prompts**", (route) =>
+      route.fulfill({ json: { dateKey: "2026-12-23", source: "curated", sourceUrl: "https://ggia.berkeley.edu/", prompts: [] } }),
+    );
+    await page.route("**/api/mindfulness/journal", (route) =>
+      route.fulfill({ json: { encryptedAtRest: true, entries: [] } }),
+    );
+    await page.route("**/api/calendar/google/start**", async (route) => {
+      const reqUrl = new URL(route.request().url());
+      expect(reqUrl.searchParams.get("mode")).toBe("native");
+      await route.fulfill({
+        status: 200,
+        json: {
+          ok: true,
+          authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth?client_id=wv-client&code_challenge_method=S256",
+          nativeHandoff: true,
+        },
+      });
+    });
+
+    await page.goto("/mindfulness");
+    await expect(page.getByTestId("google-calendar-connect-link")).toHaveAttribute("data-oauth-mode", "custom-tab");
+
+    await Promise.all([
+      page.waitForResponse((res) => res.url().includes("/api/calendar/google/start") && res.url().includes("mode=native")),
+      page.getByTestId("google-calendar-connect-link").click(),
+    ]);
+
+    const externalUrls = await page.evaluate(
+      () => (window as unknown as { __cwExternalOpened?: string[] }).__cwExternalOpened ?? [],
+    );
+    expect(externalUrls).toHaveLength(1);
+    expect(externalUrls[0]).toContain("https://accounts.google.com/o/oauth2/v2/auth");
+    // Stayed on /mindfulness rather than navigating WebView into accounts.google.com
+    expect(page.url()).toContain("/mindfulness");
+  } finally {
+    await context.close();
+  }
+});
+
+test("CalendarSyncPanel displays actionable diagnostics for disallowed_useragent and redirect_uri_mismatch OAuth blocks and live mode=native enforces 401 when unauthenticated", async ({
   page,
+  request,
 }) => {
   await page.route("**/api/auth/me", (route) =>
     route.fulfill({ json: { user: { id: "cal-diag-1", email: "diag@example.test", displayName: "Diag User" } } }),
@@ -181,4 +268,12 @@ test("CalendarSyncPanel displays actionable diagnostics for disallowed_useragent
   await page.goto("/mindfulness?calendarError=google-calendar-redirect-mismatch#calendar");
   await expect(page.locator(".calendar-sync-status")).toContainText("redirect URI mismatch");
   await expect(page.locator(".calendar-sync-status")).toContainText("/api/calendar/google/callback");
+
+  // Live unmocked /api/calendar/google/start?mode=native returns structured 401 JSON when unauthenticated
+  const unauthRes = await request.get("/api/calendar/google/start?mode=native", {
+    headers: { Accept: "application/json" },
+  });
+  expect(unauthRes.status()).toBe(401);
+  const unauthBody = (await unauthRes.json()) as { ok: boolean; code: string };
+  expect(unauthBody).toMatchObject({ ok: false, code: "unauthenticated" });
 });

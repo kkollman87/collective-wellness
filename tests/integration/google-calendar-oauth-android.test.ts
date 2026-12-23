@@ -38,6 +38,8 @@ const neon = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
   oauthStates: new Map<string, StoredOAuthState>(),
   calendarRows: new Map<string, StoredCalendarRow>(),
+  schemaMissingOnce: false,
+  createdTables: [] as string[],
 }));
 
 vi.mock("next/headers", () => ({
@@ -68,8 +70,19 @@ vi.mock("../../src/lib/db", async (importOriginal) => {
     sql: async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const q = strings.join("?").replace(/\s+/g, " ").trim();
 
-      if (q.startsWith("CREATE TABLE") || q.startsWith("ALTER TABLE") || q.startsWith("CREATE INDEX")) {
+      if (q.startsWith("CREATE TABLE")) {
+        neon.createdTables.push(q);
         return [];
+      }
+      if (q.startsWith("ALTER TABLE") || q.startsWith("CREATE INDEX")) {
+        return [];
+      }
+
+      if (neon.schemaMissingOnce && q.includes("calendar_oauth_states")) {
+        neon.schemaMissingOnce = false;
+        const err = new Error('relation "calendar_oauth_states" does not exist') as Error & { code?: string };
+        err.code = "42P01";
+        throw err;
       }
 
       if (q.startsWith("INSERT INTO calendar_oauth_states")) {
@@ -114,6 +127,15 @@ vi.mock("../../src/lib/db", async (importOriginal) => {
         return [];
       }
 
+      if (q.startsWith("UPDATE user_calendar_sync SET google_connected = FALSE")) {
+        const userId = String(values[0]);
+        const existing = neon.calendarRows.get(userId);
+        if (existing) {
+          neon.calendarRows.set(userId, { ...existing, google_connected: false, google_events: [] });
+        }
+        return [];
+      }
+
       if (q.startsWith("SELECT") && q.includes("FROM user_calendar_sync")) {
         const userId = String(values[0]);
         const row = neon.calendarRows.get(userId);
@@ -127,9 +149,12 @@ vi.mock("../../src/lib/db", async (importOriginal) => {
 
 import { GET as googleCalStart } from "../../src/app/api/calendar/google/start/route";
 import { GET as googleCalCallback } from "../../src/app/api/calendar/google/callback/route";
-import { GET as getCalendarEvents } from "../../src/app/api/calendar/events/route";
+import { DELETE as deleteCalendarEvents, GET as getCalendarEvents } from "../../src/app/api/calendar/events/route";
 
-describe("Google Calendar OAuth Android Custom Tabs, Redirect URI, and Native Permissions Integration", () => {
+const ANDROID_WEBVIEW_UA =
+  "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.0.0 Mobile Safari/537.36";
+
+describe("Google Calendar OAuth Android Custom Tabs, Redirect URI, Native Permissions & Neon Sync Integration", () => {
   const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
@@ -137,6 +162,8 @@ describe("Google Calendar OAuth Android Custom Tabs, Redirect URI, and Native Pe
     neon.cookies.clear();
     neon.oauthStates.clear();
     neon.calendarRows.clear();
+    neon.schemaMissingOnce = false;
+    neon.createdTables = [];
     process.env.GOOGLE_CLIENT_ID = "cw-test-google-client.apps.googleusercontent.com";
     process.env.GOOGLE_CLIENT_SECRET = "cw-test-google-secret";
     delete process.env.GOOGLE_CALENDAR_REDIRECT_URI;
@@ -151,11 +178,25 @@ describe("Google Calendar OAuth Android Custom Tabs, Redirect URI, and Native Pe
     delete process.env.GOOGLE_CALENDAR_REDIRECT_URI;
   });
 
-  it("completes native Chrome Custom Tabs handoff with PKCE + Neon single-use state without sharing WebView cookies", async () => {
-    // 1. Authenticated WebView calls GET /api/calendar/google/start?mode=native behind Vercel HTTPS proxy headers
+  it("transitions cleanly from Not Connected to Connected in Neon PostgreSQL via Chrome Custom Tabs without disallowed_useragent errors", async () => {
+    // 0. Baseline state in Neon PostgreSQL is explicitly Not Connected
+    const beforeRes = await getCalendarEvents();
+    expect(beforeRes.status).toBe(200);
+    const beforeBody = (await beforeRes.json()) as {
+      googleConnected: boolean;
+      connectedProviders: string[];
+      appointments: unknown[];
+    };
+    expect(beforeBody.googleConnected).toBe(false);
+    expect(beforeBody.connectedProviders).not.toContain("google");
+    expect(beforeBody.appointments).toHaveLength(0);
+
+    // 1. Authenticated Android WebView (with `; wv)` UA) calls mode=native behind Vercel HTTPS proxy headers
+    //    and receives a clean Chrome Custom Tabs authorization URL (no disallowed_useragent error).
     const startReq = new Request("http://internal-edge/api/calendar/google/start?mode=native&returnTo=%2Fmindfulness%23calendar", {
       headers: {
         Accept: "application/json",
+        "user-agent": ANDROID_WEBVIEW_UA,
         "x-forwarded-proto": "https",
         "x-forwarded-host": "collective-wellness-zeta.vercel.app",
       },
@@ -244,24 +285,31 @@ describe("Google Calendar OAuth Android Custom Tabs, Redirect URI, and Native Pe
     expect(replayRes.status).toBe(307);
     expect(replayRes.headers.get("location")).toContain("/sign-in");
 
-    // 3. Back inside WebView, GET /api/calendar/events reflects googleConnected = true + synced events
+    // 3. Back inside WebView, Neon PostgreSQL now reports Connected (googleConnected = true + synced events)
     neon.sessionUserId = "00000000-0000-4000-8000-000000007777";
     const eventsRes = await getCalendarEvents();
     expect(eventsRes.status).toBe(200);
     const eventsBody = (await eventsRes.json()) as {
       googleConnected: boolean;
+      connectedProviders: string[];
       appointments: Array<{ title: string }>;
     };
     expect(eventsBody.googleConnected).toBe(true);
+    expect(eventsBody.connectedProviders).toContain("google");
     expect(eventsBody.appointments.some((a) => a.title === "Morning Breathwork Session")).toBe(true);
+    expect(neon.calendarRows.get(neon.sessionUserId)?.google_connected).toBe(true);
+
+    // 4. Disconnecting Google Calendar updates Neon cleanly back to Not Connected
+    const disconnectRes = await deleteCalendarEvents(
+      new Request("https://collective-wellness-zeta.vercel.app/api/calendar/events?provider=google", { method: "DELETE" }),
+    );
+    expect(disconnectRes.status).toBe(200);
+    const afterDisconnect = (await (await getCalendarEvents()).json()) as { googleConnected: boolean };
+    expect(afterDisconnect.googleConnected).toBe(false);
   });
 
   it("blocks direct Android WebView OAuth user-agents and maps Google OAuth error codes cleanly", async () => {
-    expect(
-      isEmbeddedWebViewUserAgent(
-        "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.0.0 Mobile Safari/537.36",
-      ),
-    ).toBe(true);
+    expect(isEmbeddedWebViewUserAgent(ANDROID_WEBVIEW_UA)).toBe(true);
     expect(
       isEmbeddedWebViewUserAgent(
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36",
@@ -271,10 +319,7 @@ describe("Google Calendar OAuth Android Custom Tabs, Redirect URI, and Native Pe
     // Direct WebView navigation (non-JSON) is intercepted before reaching accounts.google.com
     const wvRes = await googleCalStart(
       new Request("https://collective-wellness-zeta.vercel.app/api/calendar/google/start?returnTo=%2Fmindfulness%23calendar", {
-        headers: {
-          "user-agent":
-            "Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.0.0 Mobile Safari/537.36",
-        },
+        headers: { "user-agent": ANDROID_WEBVIEW_UA },
       }),
     );
     expect(wvRes.status).toBe(307);
@@ -296,6 +341,56 @@ describe("Google Calendar OAuth Android Custom Tabs, Redirect URI, and Native Pe
     expect(mapGoogleOAuthErrorCode("access_denied")).toBe("google-calendar-access-denied");
     expect(buildAndroidCalendarDeepLink("/mindfulness#calendar", "calendarSynced", "google")).toBe(
       "collectivewellness://mindfulness?calendarSynced=google#calendar",
+    );
+  });
+
+  it("auto-heals missing calendar_oauth_states table (42P01) and routes OAuth callback errors back to Android deep link", async () => {
+    neon.schemaMissingOnce = true;
+
+    const startRes = await googleCalStart(
+      new Request("https://collective-wellness-zeta.vercel.app/api/calendar/google/start?mode=native&returnTo=%2Fmindfulness%23calendar", {
+        headers: { Accept: "application/json" },
+      }),
+    );
+    expect(startRes.status).toBe(200);
+    expect(neon.createdTables.some((sqlText) => sqlText.includes("calendar_oauth_states"))).toBe(true);
+    const { state } = (await startRes.json()) as { state: string };
+
+    // Google returns ?error=access_denied to Chrome Custom Tabs callback -> 302 deep link back to app
+    neon.sessionUserId = null;
+    neon.cookies.clear();
+    const deniedRes = await googleCalCallback(
+      new Request(
+        `https://collective-wellness-zeta.vercel.app/api/calendar/google/callback?error=access_denied&state=${encodeURIComponent(state)}`,
+      ),
+    );
+    expect(deniedRes.status).toBe(302);
+    expect(deniedRes.headers.get("location")).toBe(
+      "collectivewellness://mindfulness?calendarError=google-calendar-access-denied#calendar",
+    );
+
+    // Token endpoint returning redirect_uri_mismatch also routes cleanly via deep link
+    neon.sessionUserId = "00000000-0000-4000-8000-000000007777";
+    const startRes2 = await googleCalStart(
+      new Request("https://collective-wellness-zeta.vercel.app/api/calendar/google/start?mode=native&returnTo=%2Fsettings%23calendar", {
+        headers: { Accept: "application/json" },
+      }),
+    );
+    const { state: state2 } = (await startRes2.json()) as { state: string };
+
+    globalThis.fetch = vi.fn(async () =>
+      new Response(JSON.stringify({ error: "redirect_uri_mismatch" }), { status: 400 }),
+    ) as typeof fetch;
+
+    neon.sessionUserId = null;
+    const mismatchRes = await googleCalCallback(
+      new Request(
+        `https://collective-wellness-zeta.vercel.app/api/calendar/google/callback?code=bad-code&state=${encodeURIComponent(state2)}`,
+      ),
+    );
+    expect(mismatchRes.status).toBe(302);
+    expect(mismatchRes.headers.get("location")).toBe(
+      "collectivewellness://settings?calendarError=google-calendar-redirect-mismatch#calendar",
     );
   });
 
