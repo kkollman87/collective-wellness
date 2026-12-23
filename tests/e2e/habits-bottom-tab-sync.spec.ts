@@ -313,14 +313,28 @@ test("Interactive custom habit quick-add, validation, 7-day Neon check-in streak
   await page.goto("/onboarding");
   await expect(page.getByTestId("onboarding-custom-habit-chip")).toContainText("Morning Mobility Flow");
 
-  // 6. Return to /habits, delete permanently, verify zero overflow at 375px and removed from /onboarding
+  // 7. Return to /habits, delete permanently, verify zero overflow at 375px and zero orphaned rows across reload & /onboarding
   await page.goto("/habits");
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 
   await page.getByTestId("habits-remove-custom-custom-10-min-mobility").click();
   await expect(page.getByTestId("habits-custom-list")).toHaveCount(0);
+  await expect(page.getByTestId("habit-grid-row-custom-10-min-mobility")).toHaveCount(0);
+  await expect(page.getByTestId("monthly-habit-row-custom-10-min-mobility")).toHaveCount(0);
+  await expect(page.getByTestId("habits-custom-count")).toHaveText("0 / 12");
+
+  // Reload /habits to verify permanent deletion (no orphaned custom habit or streak resurrected)
+  await page.reload();
+  await expect(page.getByTestId("habits-custom-list")).toHaveCount(0);
+  await expect(page.getByTestId("habit-grid-row-custom-10-min-mobility")).toHaveCount(0);
+  // Built-in baseline habits remain intact
+  await expect(page.getByTestId("habit-card-meditation")).toBeVisible();
+  await expect(page.getByTestId("habit-card-hydration")).toBeVisible();
 
   await page.goto("/onboarding");
   await expect(page.getByTestId("onboarding-custom-habit-chip")).toHaveCount(0);
+  // Questionnaire built-in habit baselines remain intact without orphaned records
+  await expect(page.getByRole("checkbox", { name: "Meditation" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Hydration" })).toBeVisible();
 });
