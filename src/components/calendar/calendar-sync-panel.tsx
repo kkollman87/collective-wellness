@@ -11,7 +11,9 @@ import {
   type CalendarAppointment,
 } from "../../lib/calendar-agenda";
 import { parseIcsFeed } from "../../lib/ics-parser";
+import { NATIVE_DEEP_LINK_EVENT } from "../../lib/native/bridge";
 import { useTimeFormat } from "../../lib/use-time-format";
+import GoogleCalendarOAuthButton from "../habits/google-calendar-oauth-button";
 
 const GOOGLE_CAL_STATUS_KEY = "collective-wellness:google-calendar-connected";
 
@@ -50,6 +52,25 @@ function mergeCalendarAppointments(
   );
 }
 
+function describeCalendarError(errorCode: string): string {
+  switch (errorCode) {
+    case "google-calendar-not-configured":
+      return "Google Calendar OAuth needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET configured. You can still sync any ICS feed below.";
+    case "google-calendar-disallowed-useragent":
+      return "Google blocks authorization inside embedded WebViews (disallowed_useragent). Open Collective Wellness in Chrome or use Chrome Custom Tabs in the Android app.";
+    case "google-calendar-redirect-mismatch":
+      return "Google OAuth redirect URI mismatch. Verify /api/calendar/google/callback is listed in Google Cloud Console Authorized Redirect URIs.";
+    case "google-calendar-access-denied":
+      return "Google Calendar access was canceled. Approve read-only calendar access to sync your schedule, or use an ICS feed below.";
+    case "google-calendar-api-denied":
+      return "Google Calendar API permission was denied. Re-authorize read-only calendar access or use an ICS feed.";
+    case "google-calendar-authorization-blocked":
+      return "Google blocked this calendar authorization request. Confirm your Google OAuth consent screen and redirect URIs, or sync via ICS feed below.";
+    default:
+      return "Google Calendar authorization could not be completed. Please try again or use an ICS feed.";
+  }
+}
+
 export default function CalendarSyncPanel({ returnTo = "/settings#calendar" }: { returnTo?: string }) {
   const { user, ready } = useAuth();
   const userScope = user?.id ?? user?.email ?? null;
@@ -65,12 +86,41 @@ export default function CalendarSyncPanel({ returnTo = "/settings#calendar" }: {
   const [busy, setBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
   const [statusWarning, setStatusWarning] = useState(false);
+  const [refreshNonce, setRefreshNonce] = useState(0);
 
   const broadcastCalendarUpdate = (nextAppointments: CalendarAppointment[]) => {
     window.dispatchEvent(
       new CustomEvent<CalendarAppointment[]>("collective-wellness:calendar-updated", { detail: nextAppointments }),
     );
   };
+
+  useEffect(() => {
+    const onNativeDeepLink = (event: Event) => {
+      const target = (event as CustomEvent<string>).detail;
+      if (typeof target !== "string") return;
+      if (target.includes("calendarSynced=") || target.includes("calendarError=")) {
+        try {
+          const parsed = new URL(target, window.location.origin);
+          const synced = parsed.searchParams.get("calendarSynced");
+          const err = parsed.searchParams.get("calendarError");
+          if (synced === "google") {
+            window.localStorage.setItem(googleCalStorageKey(userScope), "1");
+            setGoogleConnected(true);
+            setStatusWarning(false);
+            setStatusMessage("Google Calendar connected via Chrome Custom Tabs and synced to your Today Hub briefing.");
+          } else if (err) {
+            setStatusWarning(true);
+            setStatusMessage(describeCalendarError(err));
+          }
+        } catch {
+          /* ignore malformed deep-link detail */
+        }
+        setRefreshNonce((prev) => prev + 1);
+      }
+    };
+    window.addEventListener(NATIVE_DEEP_LINK_EVENT, onNativeDeepLink);
+    return () => window.removeEventListener(NATIVE_DEEP_LINK_EVENT, onNativeDeepLink);
+  }, [userScope]);
 
   useEffect(() => {
     if (!ready) return;
@@ -92,15 +142,9 @@ export default function CalendarSyncPanel({ returnTo = "/settings#calendar" }: {
         window.localStorage.setItem(googleCalStorageKey(userScope), "1");
         setStatusWarning(false);
         setStatusMessage("Google Calendar connected and synced to your Today Hub briefing.");
-      } else if (errorParam === "google-calendar-not-configured") {
-        setStatusWarning(true);
-        setStatusMessage("Google Calendar OAuth needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET configured. You can still sync any ICS feed below.");
-      } else if (errorParam === "google-calendar-api-denied") {
-        setStatusWarning(true);
-        setStatusMessage("Google Calendar API permission was denied. Re-authorize read-only calendar access or use an ICS feed.");
       } else if (errorParam) {
         setStatusWarning(true);
-        setStatusMessage("Google Calendar authorization could not be completed. Please try again or use an ICS feed.");
+        setStatusMessage(describeCalendarError(errorParam));
       }
 
       if ((syncedParam || errorParam) && typeof window.history?.replaceState === "function") {
@@ -154,7 +198,7 @@ export default function CalendarSyncPanel({ returnTo = "/settings#calendar" }: {
 
     void hydrate();
     return () => controller.abort();
-  }, [ready, userScope]);
+  }, [ready, userScope, refreshNonce]);
 
   async function syncIcsPayload(payload: { icsUrl?: string; icsContent?: string }) {
     setBusy(true);
@@ -296,13 +340,15 @@ export default function CalendarSyncPanel({ returnTo = "/settings#calendar" }: {
           <span className={googleConnected ? "today-progress-pill" : "agenda-source-pill calendar"} data-testid="google-calendar-status">
             {googleConnected ? "Connected ✓" : "Not connected"}
           </span>
-          <a
-            className="google-auth-link"
-            data-testid="google-calendar-connect-link"
-            href={`/api/calendar/google/start?returnTo=${encodeURIComponent(returnTo)}`}
-          >
-            {googleConnected ? "Refresh Google Calendar ↗" : "Connect Google Calendar ↗"}
-          </a>
+          <GoogleCalendarOAuthButton
+            returnTo={returnTo}
+            connected={googleConnected}
+            disabled={busy}
+            onStatus={(message, warning) => {
+              setStatusMessage(message);
+              setStatusWarning(warning);
+            }}
+          />
           {googleConnected && (
             <button
               type="button"

@@ -1,5 +1,7 @@
 export const NATIVE_APP_SCHEME = "collectivewellness";
 export const NATIVE_LIVE_HOST = "collective-wellness-zeta.vercel.app";
+export const NATIVE_DEEP_LINK_EVENT = "collective-wellness:native-deep-link";
+export const NATIVE_PERMISSIONS_EVENT = "collective-wellness:native-calendar-permissions";
 
 export const ALLOWED_NATIVE_ROUTES = [
   "/",
@@ -17,11 +19,22 @@ export const ALLOWED_NATIVE_ROUTES = [
 
 const ALLOWED_ROUTE_SET = new Set<string>(ALLOWED_NATIVE_ROUTES);
 
+export type NativeCalendarPermissionStatus = {
+  readCalendar: boolean;
+  writeCalendar: boolean;
+  getAccounts: boolean;
+  allGranted: boolean;
+  supported: boolean;
+};
+
 export type AndroidNativeBridgeApi = {
   flushCookies?: () => void;
   consumeInitialDeepLink?: () => string;
   getPlatformInfo?: () => string;
   openExternalUrl?: (url: string) => void;
+  openAuthUrlInCustomTab?: (url: string) => boolean | void;
+  requestCalendarAndAccountPermissions?: () => boolean | void;
+  getCalendarPermissionStatus?: () => string;
 };
 
 export type AndroidAlarmManagerApi = {
@@ -32,12 +45,14 @@ export type AndroidAlarmManagerApi = {
 export type WebNativeBridgeRuntime = {
   handleBack: (canGoBack?: boolean) => "handled" | "exit" | "fallback";
   handleDeepLink: (rawUrl: string) => "handled" | "reload";
+  onCalendarPermissionsResult?: (rawJson: string) => void;
 };
 
 export type NativePlatformInfo = {
   platform: "android" | "web";
   sdkInt?: number;
   versionName?: string;
+  supportsCustomTabs?: boolean;
 };
 
 declare global {
@@ -51,8 +66,33 @@ declare global {
 export type BackPressHandler = () => boolean;
 const backHandlers: BackPressHandler[] = [];
 
+type PermissionResolver = (status: NativeCalendarPermissionStatus) => void;
+const pendingPermissionResolvers: PermissionResolver[] = [];
+
 export function isAndroidNativeApp(): boolean {
   return typeof window !== "undefined" && Boolean(window.AndroidNativeBridge || window.AndroidAlarmManager);
+}
+
+/**
+ * Detects embedded Android WebView / iOS WKWebView user agents where Google OAuth
+ * rejects in-WebView flows with 403 disallowed_useragent.
+ */
+export function isEmbeddedWebView(userAgentOverride?: string): boolean {
+  const ua =
+    typeof userAgentOverride === "string"
+      ? userAgentOverride
+      : typeof navigator !== "undefined"
+        ? navigator.userAgent
+        : "";
+  if (!ua) return false;
+  if (/;\s*wv\)/i.test(ua)) return true;
+  if (/\bAndroid\b/i.test(ua) && /\bVersion\/\d+\.\d+\s+Chrome\/\d+/i.test(ua) && !/\b(EdgA|OPR|SamsungBrowser)\b/i.test(ua)) {
+    return true;
+  }
+  if (/\b(iPhone|iPad|iPod)\b/i.test(ua) && /\bAppleWebKit\b/i.test(ua) && !/\bSafari\b/i.test(ua) && !/\bCriOS\b/i.test(ua) && !/\bFxiOS\b/i.test(ua)) {
+    return true;
+  }
+  return false;
 }
 
 export function getNativePlatformInfo(): NativePlatformInfo {
@@ -65,10 +105,101 @@ export function getNativePlatformInfo(): NativePlatformInfo {
       platform: parsed.platform === "android" ? "android" : "web",
       ...(typeof parsed.sdkInt === "number" ? { sdkInt: parsed.sdkInt } : {}),
       ...(typeof parsed.versionName === "string" ? { versionName: parsed.versionName } : {}),
+      ...(typeof parsed.supportsCustomTabs === "boolean" ? { supportsCustomTabs: parsed.supportsCustomTabs } : {}),
     };
   } catch {
     return { platform: "android" };
   }
+}
+
+function parsePermissionStatusJson(raw: string | null | undefined, supported: boolean): NativeCalendarPermissionStatus {
+  if (!raw) {
+    return { readCalendar: false, writeCalendar: false, getAccounts: false, allGranted: false, supported };
+  }
+  try {
+    const parsed = JSON.parse(raw) as Partial<NativeCalendarPermissionStatus>;
+    const readCalendar = Boolean(parsed.readCalendar);
+    const writeCalendar = Boolean(parsed.writeCalendar);
+    const getAccounts = Boolean(parsed.getAccounts);
+    const allGranted = typeof parsed.allGranted === "boolean" ? parsed.allGranted : readCalendar && getAccounts;
+    return { readCalendar, writeCalendar, getAccounts, allGranted, supported };
+  } catch {
+    return { readCalendar: false, writeCalendar: false, getAccounts: false, allGranted: false, supported };
+  }
+}
+
+export function getNativeCalendarPermissionStatus(): NativeCalendarPermissionStatus {
+  if (typeof window === "undefined" || typeof window.AndroidNativeBridge?.getCalendarPermissionStatus !== "function") {
+    return { readCalendar: false, writeCalendar: false, getAccounts: false, allGranted: false, supported: false };
+  }
+  try {
+    return parsePermissionStatusJson(window.AndroidNativeBridge.getCalendarPermissionStatus(), true);
+  } catch {
+    return { readCalendar: false, writeCalendar: false, getAccounts: false, allGranted: false, supported: true };
+  }
+}
+
+export function dispatchCalendarPermissionsResult(rawJson: string): NativeCalendarPermissionStatus {
+  const status = parsePermissionStatusJson(rawJson, true);
+  while (pendingPermissionResolvers.length > 0) {
+    const resolve = pendingPermissionResolvers.shift();
+    resolve?.(status);
+  }
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+    window.dispatchEvent(new CustomEvent<NativeCalendarPermissionStatus>(NATIVE_PERMISSIONS_EVENT, { detail: status }));
+  }
+  return status;
+}
+
+/**
+ * Triggers Android's native runtime permission dialog for Calendar and Account access
+ * and resolves with the updated permission grant state when the user responds.
+ */
+export function requestNativeCalendarAccountPermissions(timeoutMs = 15_000): Promise<NativeCalendarPermissionStatus> {
+  if (
+    typeof window === "undefined" ||
+    typeof window.AndroidNativeBridge?.requestCalendarAndAccountPermissions !== "function"
+  ) {
+    return Promise.resolve({
+      readCalendar: false,
+      writeCalendar: false,
+      getAccounts: false,
+      allGranted: false,
+      supported: false,
+    });
+  }
+
+  const current = getNativeCalendarPermissionStatus();
+  if (current.supported && current.allGranted) {
+    return Promise.resolve(current);
+  }
+
+  return new Promise<NativeCalendarPermissionStatus>((resolve) => {
+    let settled = false;
+    const finish = (status: NativeCalendarPermissionStatus) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      const idx = pendingPermissionResolvers.indexOf(finish);
+      if (idx >= 0) pendingPermissionResolvers.splice(idx, 1);
+      resolve(status);
+    };
+
+    const timer = window.setTimeout(() => {
+      finish(getNativeCalendarPermissionStatus());
+    }, timeoutMs);
+
+    pendingPermissionResolvers.push(finish);
+
+    try {
+      const triggered = window.AndroidNativeBridge?.requestCalendarAndAccountPermissions?.();
+      if (triggered === false) {
+        finish(getNativeCalendarPermissionStatus());
+      }
+    } catch {
+      finish(getNativeCalendarPermissionStatus());
+    }
+  });
 }
 
 /**
@@ -153,6 +284,31 @@ export function consumeInitialNativeDeepLink(): string | null {
   }
 }
 
+/**
+ * Opens an OAuth authorization URL in Android Chrome Custom Tabs (or system browser),
+ * ensuring Google OAuth never runs inside an embedded WebView.
+ */
+export function openAuthUrlInCustomTab(url: string): boolean {
+  if (typeof window === "undefined") return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+
+  if (typeof window.AndroidNativeBridge?.openAuthUrlInCustomTab === "function") {
+    try {
+      const launched = window.AndroidNativeBridge.openAuthUrlInCustomTab(parsed.toString());
+      if (launched !== false) return true;
+    } catch {
+      /* fall through to openExternalUrl */
+    }
+  }
+  return openExternalUrl(parsed.toString());
+}
+
 export function openExternalUrl(url: string): boolean {
   if (typeof window === "undefined") return false;
   let parsed: URL;
@@ -171,7 +327,9 @@ export function openExternalUrl(url: string): boolean {
       /* fall through to browser open */
     }
   }
-  window.open(parsed.toString(), "_blank", "noopener,noreferrer");
+  if (typeof window.open === "function") {
+    window.open(parsed.toString(), "_blank", "noopener,noreferrer");
+  }
   return true;
 }
 
@@ -185,6 +343,7 @@ export function registerNativeBackHandler(handler: BackPressHandler): () => void
 
 export function clearNativeBackHandlers(): void {
   backHandlers.length = 0;
+  pendingPermissionResolvers.length = 0;
 }
 
 export function dispatchNativeBackPress(options: {
@@ -240,7 +399,13 @@ export function installNativeBridgeRuntime(callbacks: {
       const target = parseNativeDeepLink(rawUrl);
       if (!target) return "reload";
       callbacks.onNavigate(target);
+      if (typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+        window.dispatchEvent(new CustomEvent<string>(NATIVE_DEEP_LINK_EVENT, { detail: target }));
+      }
       return "handled";
+    },
+    onCalendarPermissionsResult: (rawJson: string) => {
+      dispatchCalendarPermissionsResult(rawJson);
     },
   };
 
