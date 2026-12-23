@@ -280,7 +280,8 @@ export default function MindfulnessRecovery() {
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    Watch on YouTube ↗
+                    Watch on YouTube<span aria-hidden="true"> ↗</span>
+                    <span className="sr-only"> (opens in a new tab)</span>
                   </a>
                 </p>
               </article>

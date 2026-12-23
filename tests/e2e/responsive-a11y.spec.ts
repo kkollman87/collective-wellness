@@ -105,8 +105,13 @@ test("keyboard focus rings, ARIA landmarks, and Collective Wellness brand tokens
   await expect(page.getByRole("group", { name: "Grocery list actions" })).toBeVisible();
 
   await page.goto("/habits");
+  await expect(page.getByRole("region", { name: "Today's habits" })).toBeVisible();
   await expect(page.getByRole("list", { name: "Last 7 days for Daily meditation" })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Watch on YouTube \(opens in a new tab\)/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Watch on YouTube/ })).toHaveCount(0);
+
+  await page.goto("/mindfulness");
+  await expect(page.getByRole("region", { name: "Instant guided breathing exercise" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Watch on YouTube \(opens in a new tab\)/ }).first()).toBeVisible();
 
   await page.goto("/community");
   await expect(page.getByRole("group", { name: "Date range presets" })).toBeVisible();

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("habits tracker prevents duplicate daily check-ins, persists streaks across reload, and renders valid 10-min meditation links", async ({ page }) => {
+test("habits tracker prevents duplicate daily check-ins, persists streaks across reload, and excludes duplicate meditation players", async ({ page }) => {
   const stored = new Map<string, { habitKey: string; localDate: string; completed: boolean; updatedAt: string }>();
   let postCount = 0;
 
@@ -42,17 +42,16 @@ test("habits tracker prevents duplicate daily check-ins, persists streaks across
   await page.goto("/habits");
   await initialHabits;
 
-  // Verify embedded 10-minute meditation player and fallback YouTube link.
-  const iframeSrc = await page.getByTestId("habit-meditation-iframe").getAttribute("src");
-  expect(iframeSrc).toMatch(/^https:\/\/www\.youtube-nocookie\.com\/embed\/[A-Za-z0-9_-]{11}\?rel=0&modestbranding=1$/);
-  const watchHref = await page.getByRole("link", { name: /Watch on YouTube/ }).getAttribute("href");
-  expect(watchHref).toMatch(/^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/);
+  // Confirm duplicate meditation players, YouTube links, and breathing triggers are absent from /habits (consolidated into /mindfulness).
+  await expect(page.getByTestId("habit-meditation-iframe")).toHaveCount(0);
+  await expect(page.getByTestId("habits-curated-meditation-link")).toHaveCount(0);
+  await expect(page.getByTestId("habits-breathing-trigger")).toHaveCount(0);
 
-  // Rapidly click "Mark 10-min meditation complete" twice -> in-flight lock prevents duplicate overlapping POSTs.
-  const completeBtn = page.getByRole("button", { name: /Mark 10-min meditation complete/ });
+  // Rapidly click the Daily meditation checkbox twice -> in-flight lock prevents duplicate overlapping POSTs.
+  const meditationCheckbox = page.getByRole("checkbox", { name: "Check in Daily meditation" });
   const checkInSaved = page.waitForResponse((res) => res.url().includes("/api/habits") && res.request().method() === "POST");
-  await completeBtn.click();
-  await completeBtn.click();
+  await meditationCheckbox.click();
+  await meditationCheckbox.click();
   await checkInSaved;
 
   await expect(page.getByTestId("streak-current-meditation")).toHaveText("1 day streak");

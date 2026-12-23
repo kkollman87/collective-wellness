@@ -20,7 +20,6 @@ import {
   type HabitCheckInRecord,
   type HabitKey,
 } from "../../lib/habits";
-import { dailyMeditations, meditationEmbedUrl, meditationWatchUrl } from "../../lib/mindfulness";
 import {
   TIMEZONE_OPTIONS,
   isValidTimezone,
@@ -32,7 +31,6 @@ import {
   type OnboardingProfile,
 } from "../../lib/onboarding-profile";
 import RealtimeAnalyticsPanel from "../analytics/realtime-analytics-panel";
-import { BreathingExerciseModal } from "./breathing-exercise";
 
 const MAX_CUSTOM_HABITS = 12;
 const QUICK_CUSTOM_HABIT_SUGGESTIONS = [
@@ -69,7 +67,6 @@ export default function HabitTracker() {
   const [logs, setLogs] = useState<HabitCheckInRecord[]>([]);
   const [statusMessage, setStatusMessage] = useState<string>("");
   const [statusWarning, setStatusWarning] = useState<boolean>(false);
-  const [breathingOpen, setBreathingOpen] = useState<boolean>(false);
   const [customHabits, setCustomHabits] = useState<CustomHabitItem[]>([]);
   const [newCustomHabit, setNewCustomHabit] = useState<string>("");
   const [customHabitError, setCustomHabitError] = useState<string>("");
@@ -487,9 +484,6 @@ export default function HabitTracker() {
     }
     return { completed, total };
   }, [completionLookup, streaks, weekDays]);
-
-  const todayMeditations = useMemo(() => dailyMeditations(todayKey), [todayKey]);
-  const featuredMeditation = todayMeditations[0];
 
   const timezoneChoices = useMemo(() => {
     return TIMEZONE_OPTIONS.includes(timezone as (typeof TIMEZONE_OPTIONS)[number])
@@ -1152,90 +1146,6 @@ export default function HabitTracker() {
         </section>
 
         <RealtimeAnalyticsPanel liveHabitLogs={logs} todayDateKey={todayKey} compact />
-
-        {featuredMeditation && (
-          <section className="onboarding-group habit-meditation-card" aria-label="Daily 10-minute meditation">
-            <div className="meditation-heading">
-              <div>
-                <p className="eyebrow">TODAY&apos;S 10-MINUTE MEDITATION</p>
-                <h2>{featuredMeditation.title}</h2>
-                <p className="group-hint">
-                  {featuredMeditation.channel} · {featuredMeditation.durationMinutes} min · {todayKey}
-                </p>
-              </div>
-              <a
-                className="text-link"
-                href={meditationWatchUrl(featuredMeditation.id)}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Watch on YouTube<span aria-hidden="true"> ↗</span>
-                <span className="sr-only"> (opens in a new tab)</span>
-              </a>
-            </div>
-            <div className="video-frame habit-video-frame">
-              <iframe
-                data-testid="habit-meditation-iframe"
-                src={meditationEmbedUrl(featuredMeditation.id)}
-                title={featuredMeditation.title}
-                loading="lazy"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                referrerPolicy="strict-origin-when-cross-origin"
-                allowFullScreen
-              />
-            </div>
-            <div className="onboarding-actions">
-              <button
-                type="button"
-                className="primary-link"
-                onClick={() => void recordCheckIn("meditation", todayKey, true)}
-              >
-                Mark 10-min meditation complete <span aria-hidden="true">✓</span>
-              </button>
-              <button
-                type="button"
-                className="secondary-button"
-                data-testid="habits-breathing-trigger"
-                onClick={() => setBreathingOpen(true)}
-              >
-                Instant breathing exercise (4-7-8 / Box)
-              </button>
-              <Link className="text-link" href="/mindfulness">
-                See all 3 daily picks →
-              </Link>
-            </div>
-            {todayMeditations.length > 1 && (
-              <div className="curated-meditation-links" data-testid="habits-curated-meditation-links">
-                <span className="eyebrow">MORE CURATED RECOMMENDATIONS</span>
-                <ul className="curated-meditation-list">
-                  {todayMeditations.slice(1).map((video) => (
-                    <li key={video.id}>
-                      <a
-                        href={meditationWatchUrl(video.id)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="curated-meditation-link"
-                        data-testid="habits-curated-meditation-link"
-                      >
-                        <span>{video.title}</span>
-                        <small>{video.channel} · {video.durationMinutes} min ↗</small>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </section>
-        )}
-
-        <BreathingExerciseModal
-          open={breathingOpen}
-          onClose={() => setBreathingOpen(false)}
-          onCompleteSession={() => {
-            void recordCheckIn("meditation", todayKey, true);
-            setBreathingOpen(false);
-          }}
-        />
 
         <Link className="text-link" href="/">← Back to dashboard</Link>
       </section>
