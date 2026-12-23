@@ -67,6 +67,77 @@ function splitIntoStreamChunks(text: string): string[] {
   return chunks;
 }
 
+async function callExternalCoachLlm(options: {
+  userMessage: string;
+  assembledPrompt: string;
+  signal: AbortSignal;
+}): Promise<{ text: string; provider: string } | null> {
+  const endpoint = process.env.COACH_LLM_API_URL?.trim();
+  if (!endpoint) return null;
+
+  try {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      Accept: "text/event-stream, application/json",
+    };
+    const apiKey = process.env.COACH_LLM_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim();
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        model: process.env.COACH_LLM_MODEL?.trim() || "gpt-4o-mini",
+        stream: true,
+        messages: [
+          {
+            role: "system",
+            content:
+              "You are the Collective Wellness educational health coach. Provide practical wellness guidance based on the user's locally decrypted context. Never diagnose medical conditions or adjust medications.",
+          },
+          { role: "user", content: options.assembledPrompt || options.userMessage },
+        ],
+      }),
+      cache: "no-store",
+      signal: options.signal,
+    });
+    if (!res.ok) return null;
+
+    const contentType = res.headers.get("content-type") ?? "";
+    if (contentType.includes("text/event-stream")) {
+      const rawSse = await res.text();
+      let assembled = "";
+      for (const line of rawSse.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("data:")) continue;
+        const payload = trimmed.slice(5).trim();
+        if (!payload || payload === "[DONE]") continue;
+        try {
+          const parsed = JSON.parse(payload) as {
+            delta?: string;
+            choices?: Array<{ delta?: { content?: string }; text?: string }>;
+          };
+          const delta = parsed.choices?.[0]?.delta?.content ?? parsed.choices?.[0]?.text ?? parsed.delta ?? "";
+          if (typeof delta === "string") assembled += delta;
+        } catch {
+          /* ignore malformed stream chunk */
+        }
+      }
+      const trimmedText = assembled.trim();
+      return trimmedText ? { text: trimmedText, provider: "external-llm" } : null;
+    }
+
+    const body = (await res.json().catch(() => ({}))) as {
+      reply?: string;
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const content = (body.choices?.[0]?.message?.content ?? body.reply ?? "").trim();
+    return content ? { text: content, provider: "external-llm" } : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * GET /api/coach/chat
  * Returns ONLY opaque client-encrypted AES-GCM-256 summary envelopes from Neon PostgreSQL.
@@ -252,10 +323,18 @@ export async function POST(request: Request) {
         : userMessage;
 
     const decision = evaluateMedicalGuardrails(userMessage);
-    const fullText = enforceOutputMedicalGuardrails(
-      synthesizeGroundedCoachReply({ userMessage, assembledPrompt, decision }),
-      decision,
-    );
+    const externalResult = decision.allowCoaching
+      ? await callExternalCoachLlm({
+          userMessage,
+          assembledPrompt,
+          signal: request.signal,
+        })
+      : null;
+
+    const rawReply =
+      externalResult?.text ?? synthesizeGroundedCoachReply({ userMessage, assembledPrompt, decision });
+    const activeProvider = externalResult?.provider ?? "collective-wellness-grounded-coach";
+    const fullText = enforceOutputMedicalGuardrails(rawReply, decision);
     const chunks = splitIntoStreamChunks(fullText);
     const encoder = new TextEncoder();
 
@@ -283,7 +362,7 @@ export async function POST(request: Request) {
             fullText,
             classification: decision.classification,
             disclaimerIncluded: fullText.toLowerCase().includes("medical disclaimer"),
-            provider: "collective-wellness-grounded-coach",
+            provider: activeProvider,
             zeroKnowledgeVerified: true,
             completedAt: new Date().toISOString(),
           });

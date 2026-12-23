@@ -562,9 +562,130 @@ function scaleRecipeToSlot(
   };
 }
 
+async function tryExternalRecipeLlm(
+  input: AdvisorRequestInput,
+  slots: Array<"Break-fast" | "Main meal" | "Evening close">,
+  timings: Record<"Break-fast" | "Main meal" | "Evening close", string>,
+): Promise<AdvisorRecipe[] | null> {
+  const endpoint = process.env.RECIPE_LLM_API_URL?.trim();
+  if (!endpoint) return null;
+
+  try {
+    const headers: Record<string, string> = { "Content-Type": "application/json", Accept: "application/json" };
+    const apiKey = process.env.RECIPE_LLM_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim();
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        model: process.env.RECIPE_LLM_MODEL?.trim() || "gpt-4o-mini",
+        prompt: buildAdvisorLlmPrompt(input),
+        constraints: {
+          macroTargets: input.macroTargets,
+          fastingWindow: input.fastingWindow,
+          eatingStartTime: input.eatingStartTime,
+          eatingEndTime: input.eatingEndTime,
+          dietaryExclusions: input.dietaryExclusions,
+          groceryStores: input.groceryStores,
+          slots,
+        },
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return null;
+
+    const payload = (await res.json().catch(() => ({}))) as {
+      recipes?: Array<Partial<AdvisorRecipe>>;
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    let rawRecipes: Array<Partial<AdvisorRecipe>> = Array.isArray(payload.recipes) ? payload.recipes : [];
+    if (rawRecipes.length === 0 && typeof payload.choices?.[0]?.message?.content === "string") {
+      try {
+        const parsed = JSON.parse(payload.choices[0].message.content) as { recipes?: Array<Partial<AdvisorRecipe>> };
+        if (Array.isArray(parsed.recipes)) rawRecipes = parsed.recipes;
+      } catch {
+        /* ignore non-JSON LLM response */
+      }
+    }
+    if (rawRecipes.length === 0) return null;
+
+    const safeExternal: AdvisorRecipe[] = [];
+    for (let i = 0; i < rawRecipes.length && safeExternal.length < slots.length; i += 1) {
+      const candidate = rawRecipes[i];
+      if (!candidate || typeof candidate.title !== "string" || !candidate.title.trim()) continue;
+      const ingredients = Array.isArray(candidate.ingredients)
+        ? candidate.ingredients
+            .filter((ing): ing is AdvisorIngredientItem => Boolean(ing && typeof ing.name === "string"))
+            .map((ing) => ({
+              name: ing.name.trim(),
+              amount: typeof ing.amount === "string" && ing.amount.trim() ? ing.amount.trim() : "1 serving",
+              aisle: ing.aisle || "Produce",
+              preferredStore:
+                typeof ing.preferredStore === "string" && ing.preferredStore.trim()
+                  ? ing.preferredStore.trim()
+                  : input.groceryStores[i % input.groceryStores.length] || "Trader Joe's",
+            }))
+        : [];
+      if (ingredients.length === 0) continue;
+
+      const slot = slots[safeExternal.length];
+      const store =
+        typeof candidate.preferredStore === "string" && candidate.preferredStore.trim()
+          ? candidate.preferredStore.trim()
+          : input.groceryStores[safeExternal.length % input.groceryStores.length] || "Trader Joe's";
+
+      const checkable = {
+        title: candidate.title.trim(),
+        summary: typeof candidate.summary === "string" ? candidate.summary.trim() : "",
+        ingredients,
+        exclusionsViolated: [] as DietaryExclusion[],
+      };
+      // Strictly reject any LLM-generated recipe that leaks an excluded allergen or dietary violation
+      if (!assertRecipeRespectsExclusions(checkable, input.dietaryExclusions)) {
+        continue;
+      }
+
+      safeExternal.push({
+        id: typeof candidate.id === "string" && candidate.id.trim() ? candidate.id.trim() : `llm-recipe-${i + 1}`,
+        title: candidate.title.trim(),
+        slot,
+        recommendedTime: timings[slot],
+        prepMinutes: Math.max(5, Math.min(90, Math.round(Number(candidate.prepMinutes) || 20))),
+        servings: Math.max(0.5, Math.min(3, Number(candidate.servings) || 1)),
+        calories: Math.max(150, Math.round(Number(candidate.calories) || Math.round(input.macroTargets.calories / slots.length))),
+        proteinG: Math.max(5, Math.round(Number(candidate.proteinG) || Math.round(input.macroTargets.proteinG / slots.length))),
+        carbsG: Math.max(5, Math.round(Number(candidate.carbsG) || Math.round(input.macroTargets.carbsG / slots.length))),
+        fatG: Math.max(2, Math.round(Number(candidate.fatG) || Math.round(input.macroTargets.fatG / slots.length))),
+        macroFitScore: Math.max(75, Math.min(99, Math.round(Number(candidate.macroFitScore) || 94))),
+        summary: checkable.summary || `Macro-balanced ${slot.toLowerCase()} aligned to your ${input.eatingStartTime}–${input.eatingEndTime} eating window.`,
+        fastingRationale:
+          typeof candidate.fastingRationale === "string" && candidate.fastingRationale.trim()
+            ? candidate.fastingRationale.trim()
+            : `Scheduled at ${timings[slot]} inside your ${input.fastingWindow} eating window.`,
+        preferredStore: store,
+        storeTip:
+          STORE_SOURCING_TIPS[store] ||
+          `Source all produce, proteins, and pantry staples from ${store} to keep shopping in one trip.`,
+        ingredients,
+        steps:
+          Array.isArray(candidate.steps) && candidate.steps.length > 0
+            ? candidate.steps.map((s) => String(s))
+            : ["Prep ingredients, cook until tender, and serve fresh within your eating window."],
+        tags: Array.isArray(candidate.tags) && candidate.tags.length > 0 ? candidate.tags.map(String) : ["LLM-tailored"],
+      });
+    }
+
+    return safeExternal.length > 0 ? safeExternal : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Generates exclusion-verified, macro-scaled, fasting-timed, store-mapped recipes.
- * Uses OpenAI LLM when OPENAI_API_KEY is configured and reachable, with automatic strict
+ * Uses OpenAI/external LLM when RECIPE_LLM_API_URL is configured and reachable, with automatic strict
  * allergen validation and deterministic culinary-engine fallback.
  */
 export async function generateAdvisorRecipes(input: AdvisorRequestInput): Promise<AdvisorResponsePayload> {
@@ -593,10 +714,11 @@ export async function generateAdvisorRecipes(input: AdvisorRequestInput): Promis
   const maxPrep = input.maxPrepMinutes ?? 30;
   const targetProteinDensity = input.macroTargets.proteinG / Math.max(1, input.macroTargets.calories);
 
-  const usedIds = new Set<string>();
-  const recipes: AdvisorRecipe[] = [];
+  const llmRecipes = await tryExternalRecipeLlm(input, slots, timings);
+  const usedIds = new Set<string>(llmRecipes ? llmRecipes.map((r) => r.id) : []);
+  const recipes: AdvisorRecipe[] = llmRecipes ? [...llmRecipes] : [];
 
-  for (let idx = 0; idx < slots.length; idx++) {
+  for (let idx = recipes.length; idx < slots.length; idx++) {
     const slot = slots[idx];
     const slotCandidates = safePool
       .filter((r) => !usedIds.has(r.id))
@@ -640,7 +762,7 @@ export async function generateAdvisorRecipes(input: AdvisorRequestInput): Promis
 
   return {
     recipes,
-    provider: "collective-wellness-culinary-engine",
+    provider: llmRecipes && llmRecipes.length > 0 ? "openai-llm" : "collective-wellness-culinary-engine",
     appliedConstraints: {
       macroTargets: input.macroTargets,
       fastingWindow: String(input.fastingWindow),

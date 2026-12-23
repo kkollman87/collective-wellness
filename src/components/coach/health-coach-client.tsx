@@ -22,6 +22,11 @@ import {
 import { loadUserWorkoutAnalytics } from "../../lib/exercise-guides";
 import { loadOnboardingProfile } from "../../lib/onboarding-profile";
 import { computeSleepSummary, EVENING_ROUTINE_STEPS, loadLocalSleepLogs } from "../../lib/sleep";
+import {
+  aggregateWeeklyRecap,
+  buildWeeklyRecapPdf,
+  type WeeklyRecapReport,
+} from "../../lib/weekly-recap";
 
 type ChatMessage = {
   id: string;
@@ -132,6 +137,11 @@ export default function HealthCoachClient() {
   const [streaming, setStreaming] = useState(false);
   const [chatError, setChatError] = useState("");
   const abortRef = useRef<AbortController | null>(null);
+
+  const [weeklyRecap, setWeeklyRecap] = useState<WeeklyRecapReport | null>(null);
+  const [recapBusy, setRecapBusy] = useState(false);
+  const [recapPdfBusy, setRecapPdfBusy] = useState(false);
+  const [recapStatus, setRecapStatus] = useState("");
 
   const storedEnvelopeCount = useMemo(
     () => COACH_SUMMARY_DOMAINS.filter((d) => Boolean(envelopes[d])).length,
@@ -457,6 +467,110 @@ export default function HealthCoachClient() {
     void sendMessage();
   };
 
+  const handleGenerateWeeklyRecap = useCallback(async () => {
+    setRecapBusy(true);
+    setRecapStatus("");
+    const activeSummary = decryptedContext ?? collectLocalDeviceSummary(userScope);
+    try {
+      if (userScope) {
+        const res = await fetch("/api/coach/recap", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            format: "json",
+            displayName: user?.displayName ?? undefined,
+            decryptedContext: activeSummary,
+          }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { recap?: WeeklyRecapReport };
+          if (data.recap) {
+            setWeeklyRecap(data.recap);
+            setRecapStatus(`Weekly recap aggregated for ${data.recap.weekStart} to ${data.recap.weekEnd}.`);
+            return;
+          }
+        }
+      }
+      const localRecap = aggregateWeeklyRecap({
+        displayName: user?.displayName ?? undefined,
+        decryptedContext: activeSummary,
+      });
+      setWeeklyRecap(localRecap);
+      setRecapStatus(`Weekly recap aggregated locally for ${localRecap.weekStart} to ${localRecap.weekEnd}.`);
+    } catch {
+      const localRecap = aggregateWeeklyRecap({
+        displayName: user?.displayName ?? undefined,
+        decryptedContext: activeSummary,
+      });
+      setWeeklyRecap(localRecap);
+      setRecapStatus(`Weekly recap aggregated locally for ${localRecap.weekStart} to ${localRecap.weekEnd}.`);
+    } finally {
+      setRecapBusy(false);
+    }
+  }, [decryptedContext, user, userScope]);
+
+  const handleDownloadRecapPdf = useCallback(async () => {
+    setRecapPdfBusy(true);
+    const activeSummary = decryptedContext ?? collectLocalDeviceSummary(userScope);
+    const activeRecap =
+      weeklyRecap ??
+      aggregateWeeklyRecap({
+        displayName: user?.displayName ?? undefined,
+        decryptedContext: activeSummary,
+      });
+    if (!weeklyRecap) setWeeklyRecap(activeRecap);
+
+    try {
+      let pdfBlob: Blob | null = null;
+      let filename = `collective-wellness-weekly-recap-${activeRecap.weekEnd}.pdf`;
+
+      if (userScope) {
+        try {
+          const res = await fetch("/api/coach/recap", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              format: "pdf",
+              displayName: user?.displayName ?? undefined,
+              weekEnd: activeRecap.weekEnd,
+              decryptedContext: activeSummary,
+            }),
+          });
+          if (res.ok && (res.headers.get("content-type") ?? "").includes("application/pdf")) {
+            pdfBlob = await res.blob();
+            const disp = res.headers.get("content-disposition") ?? "";
+            const match = disp.match(/filename="([^"]+)"/i);
+            if (match?.[1]) filename = match[1];
+          }
+        } catch {
+          /* fall back to client-side PDF generation */
+        }
+      }
+
+      if (!pdfBlob) {
+        const bytes = buildWeeklyRecapPdf(activeRecap);
+        const copy = new Uint8Array(bytes.byteLength);
+        copy.set(bytes);
+        pdfBlob = new Blob([copy.buffer], { type: "application/pdf" });
+      }
+
+      const blobUrl = URL.createObjectURL(pdfBlob);
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = filename;
+      link.rel = "noopener";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 5_000);
+      setRecapStatus(`Downloaded ${filename}.`);
+    } finally {
+      setRecapPdfBusy(false);
+    }
+  }, [decryptedContext, user, userScope, weeklyRecap]);
+
   return (
     <main className="page-shell subpage-shell">
       <section className="subpage-panel coach-page-panel" aria-label="AI Health Coach">
@@ -715,6 +829,85 @@ export default function HealthCoachClient() {
               </button>
             )}
           </form>
+        </section>
+
+        {/* Automated Weekly Wellness Recap & PDF Export */}
+        <section
+          className="coach-vault-panel sh-card"
+          aria-label="Automated weekly wellness recap"
+          data-testid="weekly-recap-section"
+        >
+          <div className="coach-vault-head">
+            <div>
+              <p className="eyebrow">WEEKLY WELLNESS RECAP · PDF EXPORT</p>
+              <h2>Automated 7-day progress digest</h2>
+              <p className="group-hint">
+                Aggregates your last 7 days of training volume, habit consistency, sleep recovery, and fasting cadence into a downloadable PDF report.
+              </p>
+            </div>
+            <div className="calendar-sync-actions">
+              <button
+                type="button"
+                className="secondary-button compact-log-btn"
+                data-testid="weekly-recap-generate-btn"
+                disabled={recapBusy}
+                onClick={() => void handleGenerateWeeklyRecap()}
+              >
+                {recapBusy ? "Aggregating..." : "Generate Weekly Recap"}
+              </button>
+              <button
+                type="button"
+                className="primary-link compact-log-btn"
+                data-testid="weekly-recap-pdf-btn"
+                disabled={recapPdfBusy}
+                onClick={() => void handleDownloadRecapPdf()}
+              >
+                {recapPdfBusy ? "Preparing PDF..." : "Download PDF Recap ↗"}
+              </button>
+            </div>
+          </div>
+
+          {recapStatus && (
+            <p className="save-confirmation" role="status" data-testid="weekly-recap-status">
+              {recapStatus}
+            </p>
+          )}
+
+          {weeklyRecap && (
+            <div data-testid="weekly-recap-card">
+              <p className="group-hint" data-testid="weekly-recap-period">
+                <strong>{weeklyRecap.displayName}</strong> · {weeklyRecap.weekStart} to {weeklyRecap.weekEnd}
+              </p>
+              <div className="coach-summaries-grid">
+                <div className="coach-summary-chip" data-testid="weekly-recap-workouts">
+                  <span className="eyebrow">WORKOUTS</span>
+                  <strong>
+                    {weeklyRecap.workouts.completedSessions}/{weeklyRecap.workouts.targetSessions} ({weeklyRecap.workouts.completionPct}%)
+                  </strong>
+                  <small>{weeklyRecap.workouts.totalVolumeLb.toLocaleString("en-US")} lb volume</small>
+                </div>
+                <div className="coach-summary-chip" data-testid="weekly-recap-habits">
+                  <span className="eyebrow">HABITS</span>
+                  <strong>{weeklyRecap.habits.weeklyConsistencyPct}% consistency</strong>
+                  <small>{weeklyRecap.habits.activeStreakDays}-day active streak</small>
+                </div>
+                <div className="coach-summary-chip" data-testid="weekly-recap-sleep">
+                  <span className="eyebrow">SLEEP</span>
+                  <strong>
+                    {weeklyRecap.sleep.avgDurationHours !== null ? `${weeklyRecap.sleep.avgDurationHours}h avg` : "Unlogged"}
+                  </strong>
+                  <small>Score {weeklyRecap.sleep.avgSleepScore ?? "--"}/100</small>
+                </div>
+                <div className="coach-summary-chip" data-testid="weekly-recap-fasting">
+                  <span className="eyebrow">FASTING &amp; FUEL</span>
+                  <strong>{weeklyRecap.nutrition.fastingWindow}</strong>
+                  <small>
+                    {weeklyRecap.nutrition.avgHydrationCups} cups/day · {weeklyRecap.nutrition.totalMealLogs} meals
+                  </small>
+                </div>
+              </div>
+            </div>
+          )}
         </section>
 
         <Link className="text-link" href="/">← Back to dashboard</Link>
