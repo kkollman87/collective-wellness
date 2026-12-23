@@ -75,6 +75,8 @@ export default function HabitTracker() {
   const [customHabitError, setCustomHabitError] = useState<string>("");
   const [lastDeletedHabit, setLastDeletedHabit] = useState<CustomHabitItem | null>(null);
   const [syncingCustomKey, setSyncingCustomKey] = useState<string | null>(null);
+  const [editingHabitKey, setEditingHabitKey] = useState<string | null>(null);
+  const [editingHabitLabel, setEditingHabitLabel] = useState<string>("");
 
   const mountedRef = useRef(true);
   const userToggledRef = useRef(false);
@@ -138,6 +140,7 @@ export default function HabitTracker() {
       return;
     }
 
+    userToggledRef.current = true;
     setCustomHabitError("");
     setLastDeletedHabit(null);
     const nextList: CustomHabitItem[] = [...customHabits, { key, label: clean }].slice(0, MAX_CUSTOM_HABITS);
@@ -211,7 +214,12 @@ export default function HabitTracker() {
   }
 
   async function handleRemoveCustomHabitInApp(habitKey: string, label: string) {
+    userToggledRef.current = true;
     setCustomHabitError("");
+    if (editingHabitKey === habitKey) {
+      setEditingHabitKey(null);
+      setEditingHabitLabel("");
+    }
     setSyncingCustomKey(habitKey);
     const nextList = customHabits.filter((item) => item.key !== habitKey);
     setCustomHabits(nextList);
@@ -276,6 +284,85 @@ export default function HabitTracker() {
     const target = lastDeletedHabit;
     setLastDeletedHabit(null);
     void addCustomHabitByLabel(target.label, target.key);
+  }
+
+  function startRenameCustomHabit(item: CustomHabitItem) {
+    setCustomHabitError("");
+    setEditingHabitKey(item.key);
+    setEditingHabitLabel(item.label);
+  }
+
+  function cancelRenameCustomHabit() {
+    setEditingHabitKey(null);
+    setEditingHabitLabel("");
+  }
+
+  async function handleSaveRenameCustomHabit(habitKey: string) {
+    const clean = editingHabitLabel.trim().replace(/\s+/g, " ").slice(0, 52);
+    if (!clean) {
+      setCustomHabitError("Habit name cannot be empty.");
+      return;
+    }
+    const duplicate = customHabits.find(
+      (item) => item.key !== habitKey && item.label.toLowerCase() === clean.toLowerCase(),
+    );
+    if (duplicate) {
+      setCustomHabitError(`"${clean}" is already in your custom habits.`);
+      return;
+    }
+
+    userToggledRef.current = true;
+    setCustomHabitError("");
+    setSyncingCustomKey(habitKey);
+    const nextList = customHabits.map((item) => (item.key === habitKey ? { ...item, label: clean } : item));
+    setCustomHabits(nextList);
+    setEditingHabitKey(null);
+    setEditingHabitLabel("");
+
+    const currentProfile = loadOnboardingProfile(window.localStorage, userScope);
+    const updated = saveOnboardingProfile(
+      { ...currentProfile, customHabits: nextList },
+      window.localStorage,
+      userScope,
+    );
+    window.dispatchEvent(
+      new CustomEvent<OnboardingProfile>("collective-wellness:profile-updated", {
+        detail: normalizeOnboardingProfile(updated),
+      }),
+    );
+    setStatusWarning(false);
+    setStatusMessage(`Renamed custom habit to "${clean}" and synced with your questionnaire.`);
+
+    if (userScope) {
+      try {
+        const res = await fetch("/api/habits", {
+          method: "PATCH",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "rename_habit", habitKey, label: clean }),
+        });
+        if (!res.ok && mountedRef.current) {
+          setStatusWarning(true);
+          setStatusMessage(`Renamed "${clean}" locally. Cloud habit sync failed — try again.`);
+        }
+      } catch {
+        if (mountedRef.current) {
+          setStatusWarning(true);
+          setStatusMessage(`Renamed "${clean}" locally. Cloud sync unavailable.`);
+        }
+      }
+
+      void fetch("/api/settings", {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ onboardingProfile: updated }),
+      }).catch(() => undefined);
+    }
+
+    if (mountedRef.current) {
+      setSyncingCustomKey(null);
+    }
   }
 
   // Keep todayKey aligned with the user's selected IANA timezone across midnight rollovers.
@@ -692,25 +779,66 @@ export default function HabitTracker() {
                   const checked = Boolean(streak?.completedToday ?? completionLookup.has(`${custom.key}:${todayKey}`));
                   const monthly = monthlyByHabit.get(custom.key as HabitKey);
                   const currentStreakDays = streak?.currentStreak ?? 0;
+                  const isEditing = editingHabitKey === custom.key;
                   return (
                     <li
                       key={custom.key}
                       className={checked ? "custom-habit-row done" : "custom-habit-row"}
                       data-testid={`custom-habit-item-${custom.key}`}
                     >
-                      <label className="today-habit-check">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          aria-label={`Check in ${custom.label}`}
-                          onChange={(e) => {
-                            if (isValidCustomHabitKey(custom.key)) {
-                              void recordCheckIn(custom.key, todayKey, e.target.checked);
-                            }
+                      {isEditing ? (
+                        <form
+                          className="custom-habit-rename-form"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void handleSaveRenameCustomHabit(custom.key);
                           }}
-                        />
-                        <span>{custom.label}</span>
-                      </label>
+                        >
+                          <input
+                            type="text"
+                            maxLength={52}
+                            aria-label={`Rename ${custom.label}`}
+                            data-testid={`habits-rename-input-${custom.key}`}
+                            value={editingHabitLabel}
+                            onChange={(e) => setEditingHabitLabel(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Escape") {
+                                e.preventDefault();
+                                cancelRenameCustomHabit();
+                              }
+                            }}
+                          />
+                          <button
+                            type="submit"
+                            className="custom-habit-save-btn"
+                            data-testid={`habits-rename-save-${custom.key}`}
+                          >
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            className="custom-habit-cancel-btn"
+                            data-testid={`habits-rename-cancel-${custom.key}`}
+                            onClick={cancelRenameCustomHabit}
+                          >
+                            Cancel
+                          </button>
+                        </form>
+                      ) : (
+                        <label className="today-habit-check">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            aria-label={`Check in ${custom.label}`}
+                            onChange={(e) => {
+                              if (isValidCustomHabitKey(custom.key)) {
+                                void recordCheckIn(custom.key, todayKey, e.target.checked);
+                              }
+                            }}
+                          />
+                          <span>{custom.label}</span>
+                        </label>
+                      )}
                       <div className="custom-habit-row-actions">
                         <span className="streak-pill compact" data-testid={`streak-current-${custom.key}`}>
                           {currentStreakDays} day streak
@@ -721,6 +849,18 @@ export default function HabitTracker() {
                         <span className="sh-status-badge tone-sage">
                           {checked ? "Done today ✓" : "Custom"}
                         </span>
+                        {!isEditing && (
+                          <button
+                            type="button"
+                            className="custom-habit-edit-btn"
+                            aria-label={`Rename custom habit ${custom.label}`}
+                            data-testid={`habits-edit-custom-${custom.key}`}
+                            disabled={syncingCustomKey === custom.key}
+                            onClick={() => startRenameCustomHabit(custom)}
+                          >
+                            Edit
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="custom-habit-remove-btn"

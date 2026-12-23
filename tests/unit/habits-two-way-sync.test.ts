@@ -95,7 +95,12 @@ vi.mock("../../src/lib/db", async (importOriginal) => {
   };
 });
 
-import { DELETE as deleteHabit, GET as getHabits, POST as postHabit } from "../../src/app/api/habits/route";
+import {
+  DELETE as deleteHabit,
+  GET as getHabits,
+  PATCH as patchHabit,
+  POST as postHabit,
+} from "../../src/app/api/habits/route";
 
 describe("/api/habits two-way dynamic custom habit CRUD & Neon persistence", () => {
   beforeEach(() => {
@@ -262,17 +267,38 @@ describe("/api/habits two-way dynamic custom habit CRUD & Neon persistence", () 
         completedDaysInMonth: 2,
       });
 
-      // 3. GET /api/habits returns custom habit logs and customStreaks
+      // 3. Rename custom habit via PATCH /api/habits -> preserves existing streak logs & mirrors to onboarding_profile
+      const renameRes = await patchHabit(
+        new Request("http://localhost/api/habits", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "rename_habit",
+            habitKey: habit.key,
+            label: "Evening Mobility Flow",
+          }),
+        }),
+      );
+      expect(renameRes.status).toBe(200);
+      const renameJson = (await renameRes.json()) as { ok: boolean; habit: CustomHabitItem; customHabits: CustomHabitItem[] };
+      expect(renameJson.habit).toEqual({ key: habit.key, label: "Evening Mobility Flow" });
+      expect(db.onboardingProfile?.customHabits).toEqual([{ key: habit.key, label: "Evening Mobility Flow" }]);
+
+      // 4. GET /api/habits returns renamed label + preserved 2-day streak!
       const getRes = await getHabits(new Request("http://localhost/api/habits?timezone=UTC"));
       expect(getRes.status).toBe(200);
       const getJson = (await getRes.json()) as {
         logs: Array<{ habitKey: string; localDate: string; completed: boolean }>;
-        customStreaks: Array<{ habitKey: string; currentStreak: number }>;
+        customStreaks: Array<{ habitKey: string; label: string; currentStreak: number }>;
       };
       expect(getJson.logs.filter((l) => l.habitKey === habit.key)).toHaveLength(2);
-      expect(getJson.customStreaks[0].currentStreak).toBe(2);
+      expect(getJson.customStreaks[0]).toMatchObject({
+        habitKey: habit.key,
+        label: "Evening Mobility Flow",
+        currentStreak: 2,
+      });
 
-      // 4. DELETE removes both user_custom_habits and habit_logs
+      // 5. DELETE removes both user_custom_habits and habit_logs
       const delRes = await deleteHabit(
         new Request(`http://localhost/api/habits?habitKey=${encodeURIComponent(habit.key)}`, { method: "DELETE" }),
       );

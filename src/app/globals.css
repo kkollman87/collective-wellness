@@ -1187,6 +1187,12 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .custom-habit-remove-btn { border: 1px solid #e2c5be; background: #fcf4f2; color: #7f2d24; border-radius: 999px; padding: 3px 9px; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
 .custom-habit-remove-btn:hover { background: #f6e1dc; border-color: var(--terracotta); }
 .custom-habit-remove-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+.custom-habit-edit-btn { border: 1px solid #cdd8cb; background: #f5faf4; color: var(--green); border-radius: 999px; padding: 3px 9px; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+.custom-habit-edit-btn:hover { background: #e8f3e6; border-color: var(--green); }
+.custom-habit-rename-form { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 180px; min-width: 0; flex-wrap: wrap; }
+.custom-habit-rename-form input { flex: 1 1 140px; min-width: 0; padding: 5px 9px; border: 1px solid var(--green); border-radius: 8px; background: #fff; color: var(--ink); font: inherit; font-size: 12.5px; }
+.custom-habit-save-btn { border: 1px solid var(--green); background: var(--green); color: #fff; border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+.custom-habit-cancel-btn { border: 1px solid #d5cab9; background: #faf6ef; color: var(--ink); border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
 .custom-habits-title-group { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .custom-habits-counter { font-size: 11px; font-weight: 700; color: var(--green); background: #eaf3e8; padding: 2px 8px; border-radius: 999px; }
 .custom-habits-sync-link { font-size: 12px; font-weight: 600; color: var(--green); text-decoration: underline; text-underline-offset: 2px; }

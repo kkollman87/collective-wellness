@@ -252,6 +252,57 @@ async function createCustomHabit(userId: string, body: Record<string, unknown>) 
   );
 }
 
+async function renameCustomHabit(userId: string, body: Record<string, unknown>) {
+  const rawKey = typeof body.habitKey === "string" ? body.habitKey.trim().toLowerCase() : "";
+  if (!isValidCustomHabitKey(rawKey)) {
+    return Response.json(
+      { error: "Valid custom habitKey (custom-*) is required to rename a habit." },
+      { status: 400, headers: NO_STORE_HEADERS },
+    );
+  }
+
+  const rawLabel = typeof body.label === "string" ? body.label.trim().replace(/\s+/g, " ").slice(0, 52) : "";
+  if (!rawLabel) {
+    return Response.json({ error: "Updated habit label is required." }, { status: 400, headers: NO_STORE_HEADERS });
+  }
+
+  const existing = await loadUserCustomHabits(userId);
+  const target = existing.find((item) => item.key === rawKey);
+  if (!target) {
+    return Response.json({ error: "Custom habit not found." }, { status: 404, headers: NO_STORE_HEADERS });
+  }
+
+  const duplicate = existing.find(
+    (item) => item.key !== rawKey && item.label.toLowerCase() === rawLabel.toLowerCase(),
+  );
+  if (duplicate) {
+    return Response.json(
+      { error: `A custom habit named "${rawLabel}" already exists.` },
+      { status: 400, headers: NO_STORE_HEADERS },
+    );
+  }
+
+  await withHabitSchemaHeal(
+    () => sql`INSERT INTO user_custom_habits (user_id, habit_key, label, created_at)
+      VALUES (${userId}, ${rawKey}, ${rawLabel}, NOW())
+      ON CONFLICT (user_id, habit_key) DO UPDATE SET label = EXCLUDED.label`,
+  );
+
+  const nextCustomHabits = existing.map((item) =>
+    item.key === rawKey ? { key: rawKey, label: rawLabel } : item,
+  );
+  await mirrorCustomHabitsToOnboardingProfile(userId, nextCustomHabits);
+
+  return Response.json(
+    {
+      ok: true,
+      habit: { key: rawKey, label: rawLabel },
+      customHabits: nextCustomHabits,
+    },
+    { status: 200, headers: NO_STORE_HEADERS },
+  );
+}
+
 async function saveHabitCheckIn(request: Request) {
   try {
     const userId = await sessionUserId();
@@ -261,7 +312,10 @@ async function saveHabitCheckIn(request: Request) {
     if (!parsed.ok) return parsed.response;
     const body = parsed.body;
 
-    // Two-way dynamic custom habit creation
+    // Two-way dynamic custom habit creation & renaming
+    if (body.action === "rename_habit") {
+      return await renameCustomHabit(userId, body);
+    }
     if (body.action === "create_habit" || (typeof body.label === "string" && body.localDate === undefined)) {
       return await createCustomHabit(userId, body);
     }
