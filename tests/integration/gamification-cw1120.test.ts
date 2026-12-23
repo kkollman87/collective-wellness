@@ -136,14 +136,46 @@ describe("CW-1120 Gamification Integration — Neon Postgres XP Thresholds, Band
   });
 
   it("advances cleanly across all 5 XP level thresholds (Novice -> Mothership Maestro) and persists every step in Neon PostgreSQL", async () => {
-    // Baseline: 0 XP -> Level 1 Novice
+    // Baseline: 0 XP -> Level 1 Novice, Act I active & Act II pending
     const initialRes = await getGamification();
     expect(initialRes.status).toBe(200);
     expect(initialRes.headers.get("Cache-Control")).toBe("no-store");
     const initial = (await initialRes.json()) as {
       progress: GamificationProgressState;
       levels: typeof XP_LEVELS;
+      rosters: Array<{
+        id: string;
+        actNumber: number;
+        stageEquipmentSummary: string;
+        venue: { id: string; name: string; alternatePunName: string; styleLabel: string };
+      }>;
+      acts: Array<{ actNumber: number; isActiveAct: boolean; venueReached: boolean; collectedCount: number }>;
     };
+    expect(initial.rosters).toHaveLength(2);
+    expect(initial.rosters[0]).toMatchObject({
+      id: "grateful-tread",
+      actNumber: 1,
+      venue: {
+        id: "rep-rocks-amphitheatre",
+        name: "Rep Rocks Amphitheatre",
+        alternatePunName: "Barton Haul at Core-nell",
+        styleLabel: "2.5D HD 16-Bit Venue",
+      },
+    });
+    expect(initial.rosters[0].stageEquipmentSummary).toMatch(/guitars.*bass.*dual drum kits.*percussion.*keyboard/i);
+    expect(initial.rosters[1]).toMatchObject({
+      id: "parliament-funkercise",
+      actNumber: 2,
+      venue: {
+        id: "houston-summit-mothership-gymnection",
+        name: "The Houston Summit: Mothership Gym-nection",
+        alternatePunName: "Apollo Flex-ater",
+        styleLabel: "2.5D HD 16-Bit Venue",
+      },
+    });
+    expect(initial.rosters[1].stageEquipmentSummary).toMatch(/Star Bass.*synth.*guitar.*saxophone.*trombone/i);
+    expect(initial.acts[0]).toMatchObject({ actNumber: 1, isActiveAct: true, venueReached: false, collectedCount: 0 });
+    expect(initial.acts[1]).toMatchObject({ actNumber: 2, isActiveAct: false, venueReached: false, collectedCount: 0 });
     expect(initial.levels.map((l) => [l.level, l.title, l.minXp])).toEqual([
       [1, "Novice", 0],
       [2, "Groove Seeker", 250],
@@ -284,6 +316,13 @@ describe("CW-1120 Gamification Integration — Neon Postgres XP Thresholds, Band
     expect(gtComplete.xpEarned).toBe(650);
     expect(gtComplete.progress.totalXp).toBe(1400);
     expect(gtComplete.progress.unlockedTrophyIds).toEqual(["grateful-tread-statue"]);
+
+    // Verify sequential act handoff in Neon: Act I venueReached=true -> Act II becomes active!
+    const midGet = (await (await getGamification()).json()) as {
+      acts: Array<{ actNumber: number; isActiveAct: boolean; venueReached: boolean; collectedCount: number }>;
+    };
+    expect(midGet.acts[0]).toMatchObject({ actNumber: 1, venueReached: true, isActiveAct: false, collectedCount: 6 });
+    expect(midGet.acts[1]).toMatchObject({ actNumber: 2, venueReached: false, isActiveAct: true, collectedCount: 0 });
 
     // Repeat unlock is idempotent (0 extra XP, no duplicate trophy event)
     const repeatRes = await postGamification(jsonPost({ action: "unlock_badge", badgeId: "brent-mind-land" }));

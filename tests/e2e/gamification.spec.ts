@@ -306,18 +306,22 @@ test("CW-1120 Dedicated Gamification Map tab renders Act I (Rep Rocks Amphitheat
     await route.fulfill({ status: 400, json: { error: "bad action" } });
   });
 
-  // 1. Deep-link directly to /profile?tab=map -> opens dedicated Gamification Map tab immediately!
-  await page.goto("/profile?tab=map");
+  // 1. Open /profile -> switch to dedicated Gamification Map tab via tablist button, then verify direct /profile?tab=map navigation
+  await page.goto("/profile");
+  await expect(page.getByTestId("gamification-tab-showcase")).toHaveAttribute("aria-selected", "true");
+  await page.getByTestId("gamification-tab-map").click();
   await expect(page.getByTestId("gamification-tab-map")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("gamification-map-view")).toBeVisible();
   await expect(page.getByTestId("gamification-art-toggle-pixel")).toContainText("16-Bit Pixel Art");
 
-  // 2. Verify sequential Act I & Act II maps + 2.5D HD 16-bit pun venues + Act I -> Act II connector
+  // 2. Verify sequential Act I & Act II maps + both 2.5D HD 16-bit pun-named venues (and sister pun names) + Act I -> Act II connector
   await expect(page.getByTestId("gamification-map-act-1")).toBeVisible();
   await expect(page.getByTestId("map-venue-name-act-1")).toHaveText("Rep Rocks Amphitheatre");
+  await expect(page.getByTestId("gamification-map-act-1")).toContainText("Barton Haul at Core-nell");
   await expect(page.getByTestId("gamification-map-act-connector")).toBeVisible();
   await expect(page.getByTestId("gamification-map-act-2")).toBeVisible();
   await expect(page.getByTestId("map-venue-name-act-2")).toHaveText("The Houston Summit: Mothership Gym-nection");
+  await expect(page.getByTestId("gamification-map-act-2")).toContainText("Apollo Flex-ater");
 
   // 3. Complete all 6 Act I stops directly on the Gamification Map -> unlocks 6-member Golden Statue over Rep Rocks 2.5D backdrop!
   for (const member of GRATEFUL_TREAD_MEMBERS) {
@@ -333,11 +337,19 @@ test("CW-1120 Dedicated Gamification Map tab renders Act I (Rep Rocks Amphitheat
     await page.getByTestId("gamification-popup-dismiss").click();
   }
 
-  // Verify Act I finale now renders the unlocked 3D 6-member Golden Statue over the full 2.5D HD 16-bit Rep Rocks backdrop
+  // Verify Act I finale renders the unlocked 3D 6-member Golden Statue (with all 6 named members & band gear) over full 2.5D HD 16-bit Rep Rocks backdrop
   const act1Finale = page.getByTestId("map-finale-act-1");
   await expect(act1Finale.getByTestId("trophy-card-grateful-tread-statue")).toHaveAttribute("data-unlocked", "true");
-  await expect(act1Finale.getByTestId("venue-backdrop-rep-rocks-amphitheatre")).toHaveAttribute("data-unlocked", "true");
-  await expect(act1Finale.locator('[data-testid="statue-members-grateful-tread"] [data-member]')).toHaveCount(6);
+  const act1Backdrop = act1Finale.getByTestId("venue-backdrop-rep-rocks-amphitheatre");
+  await expect(act1Backdrop).toHaveAttribute("data-unlocked", "true");
+  await expect(act1Backdrop.locator('svg[shape-rendering="crispEdges"]')).toBeVisible();
+  await expect(act1Backdrop).toContainText("REP ROCKS AMPHITHEATRE");
+  for (const member of GRATEFUL_TREAD_MEMBERS) {
+    await expect(act1Finale.locator(`[data-testid="statue-members-grateful-tread"] [data-member="${member.id}"]`)).toHaveCount(1);
+  }
+  await expect(act1Finale).toContainText("GRATEFUL TREAD · REP ROCKS");
+  await expect(act1Finale).toContainText("dual drum kits");
+  await expect(act1Finale).toContainText("Hammond keyboard");
 
   // 4. Filter to Act II & complete all 6 Parliament-Funkercise stops -> unlocks 6-member Chrome Statue over Houston Summit backdrop!
   await page.getByTestId("map-filter-act-2").click();
@@ -362,14 +374,35 @@ test("CW-1120 Dedicated Gamification Map tab renders Act I (Rep Rocks Amphitheat
 
   const act2Finale = page.getByTestId("map-finale-act-2");
   await expect(act2Finale.getByTestId("trophy-card-parliament-funkercise-statue")).toHaveAttribute("data-unlocked", "true");
-  await expect(act2Finale.getByTestId("venue-backdrop-houston-summit-mothership-gymnection")).toHaveAttribute(
+  const act2Backdrop = act2Finale.getByTestId("venue-backdrop-houston-summit-mothership-gymnection");
+  await expect(act2Backdrop).toHaveAttribute("data-unlocked", "true");
+  await expect(act2Backdrop.locator('svg[shape-rendering="crispEdges"]')).toBeVisible();
+  await expect(act2Backdrop).toContainText("MOTHERSHIP GYM-NECTION");
+  for (const member of PARLIAMENT_FUNKERCISE_MEMBERS) {
+    await expect(
+      act2Finale.locator(`[data-testid="statue-members-parliament-funkercise"] [data-member="${member.id}"]`),
+    ).toHaveCount(1);
+  }
+  await expect(act2Finale).toContainText("PARLIAMENT-FUNKERCISE · GYM-NECTION");
+  await expect(act2Finale).toContainText("Star Bass");
+  await expect(act2Finale).toContainText("alto saxophone");
+  await expect(act2Finale).toContainText("brass trombone");
+
+  // 5. Switch back to Badge Showcase tab -> confirm both unlocked 3D statues & 2.5D backdrops render in Profile Showcase too!
+  await page.getByTestId("gamification-tab-showcase").click();
+  await expect(page.getByTestId("band-roster-grateful-tread").getByTestId("venue-backdrop-rep-rocks-amphitheatre")).toHaveAttribute(
     "data-unlocked",
     "true",
   );
-  await expect(act2Finale.locator('[data-testid="statue-members-parliament-funkercise"] [data-member]')).toHaveCount(6);
+  await expect(
+    page.getByTestId("band-roster-parliament-funkercise").getByTestId("venue-backdrop-houston-summit-mothership-gymnection"),
+  ).toHaveAttribute("data-unlocked", "true");
 
-  // 5. Verify zero horizontal overflow on 375px mobile viewport
+  // 6. Verify deep-link /profile?tab=map opens directly on the Gamification Map tab with zero mobile overflow at 375px
   await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/profile?tab=map");
+  await expect(page.getByTestId("gamification-tab-map")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("gamification-map-view")).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });
