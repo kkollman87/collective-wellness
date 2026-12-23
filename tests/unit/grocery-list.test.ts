@@ -7,6 +7,7 @@ import {
   loadCheckedGroceryIds,
   parseIngredientString,
   saveCheckedGroceryIds,
+  splitIngredientInput,
 } from "../../src/lib/grocery";
 import { buildMultiDayMealPlan } from "../../src/lib/meals";
 
@@ -190,5 +191,106 @@ describe("grocery ingredient deduplication, unit normalization, and category gro
     };
     expect(loadCheckedGroceryIds(brokenStorage, "u1")).toEqual([]);
     expect(() => saveCheckedGroceryIds(["olive-oil"], brokenStorage, "u1")).not.toThrow();
+  });
+
+  test("handles 'of' connectors, ranges, multipliers, package weights, container units, pints/quarts, diacritics, and compound aisle classification", () => {
+    // Batch splitting splits separate quantity items while preserving comma prep suffixes.
+    expect(splitIngredientInput("2 tbsp olive oil, 1 lb salmon")).toEqual(["2 tbsp olive oil", "1 lb salmon"]);
+    expect(splitIngredientInput("2 cups baby spinach, washed and chopped")).toEqual([
+      "2 cups baby spinach, washed and chopped",
+    ]);
+
+    // Parsing edge cases: "of", hyphenated mixed numbers, multipliers, ranges, parenthetical package weights.
+    expect(parseIngredientString("2 cups of baby spinach")).toEqual({
+      name: "baby spinach",
+      quantity: 2,
+      unit: "cups",
+    });
+    expect(parseIngredientString("1-1/2 cups rolled oats")).toEqual({
+      name: "rolled oats",
+      quantity: 1.5,
+      unit: "cups",
+    });
+    expect(parseIngredientString("2 x 150 g firm tofu")).toEqual({
+      name: "firm tofu",
+      quantity: 300,
+      unit: "g",
+    });
+    expect(parseIngredientString("2-3 cloves garlic")).toEqual({
+      name: "garlic",
+      quantity: 3,
+      unit: "cloves",
+    });
+    expect(parseIngredientString("2 cans (15 oz) black beans")).toEqual({
+      name: "black beans",
+      quantity: 30,
+      unit: "oz",
+    });
+
+    const compiled = compileGroceryList([
+      "2 cups of baby spinach, washed and chopped",
+      "2 cups spinach leaves",
+      "1 pint fresh blueberries",
+      "1 cup blueberry",
+      "2 cloves garlic, minced",
+      "3 cloves garlic",
+      "1 head garlic",
+      "2 cans (15 oz) black beans, drained and rinsed",
+      "150 g black beans",
+      "1 Jalapeño",
+      "2 !Jalapeno!",
+      "1 cup plain nonfat Greek yogurt",
+      "1 cup Greek yogurt",
+      "1 bunch scallions",
+      "1 bunch green onions",
+    ]);
+
+    const spinach = compiled.items.find((item) => item.name === "Spinach");
+    expect(spinach?.quantityDisplay).toBe("4 cups");
+    expect(spinach?.category).toBe("Produce");
+
+    // 1 pint (2 cups) + 1 cup = 3 cups
+    const berries = compiled.items.find((item) => item.name === "Blueberries");
+    expect(berries?.quantityDisplay).toBe("3 cups");
+
+    // Distinct container units stay accurately labeled and separated (5 cloves + 1 head, never "6")
+    const garlic = compiled.items.find((item) => item.name === "Garlic");
+    expect(garlic?.quantityDisplay).toBe("5 cloves + 1 head");
+    expect(garlic?.category).toBe("Produce");
+
+    // 2 cans (15 oz = 850.485 g) + 150 g = 1000.485 g -> 1 kg
+    const blackBeans = compiled.items.find((item) => item.name === "Black beans");
+    expect(blackBeans?.quantityDisplay).toBe("1 kg");
+    expect(blackBeans?.category).toBe("Grains & Legumes");
+
+    // Diacritics & punctuation deduplicate cleanly into one item
+    const jalapenos = compiled.items.filter((item) => item.id === "jalapeno");
+    expect(jalapenos).toHaveLength(1);
+    expect(jalapenos[0].quantityDisplay).toBe("3");
+    expect(jalapenos[0].category).toBe("Produce");
+
+    // Prep/fat modifiers deduplicate Greek yogurt cleanly
+    const yogurt = compiled.items.find((item) => item.name === "Greek yogurt");
+    expect(yogurt?.quantityDisplay).toBe("2 cups");
+    expect(yogurt?.category).toBe("Dairy & Alternatives");
+
+    // Scallions & green onions merge into Green onions (2 bunches)
+    const greenOnions = compiled.items.find((item) => item.name === "Green onions");
+    expect(greenOnions?.quantityDisplay).toBe("2 bunches");
+    expect(greenOnions?.category).toBe("Produce");
+
+    // Compound pantry items are NEVER misclassified by substring collisions
+    expect(classifyIngredientCategory("Almond butter")).toBe("Nuts, Seeds & Pantry");
+    expect(classifyIngredientCategory("Peanut butter")).toBe("Nuts, Seeds & Pantry");
+    expect(classifyIngredientCategory("Apple cider vinegar")).toBe("Nuts, Seeds & Pantry");
+    expect(classifyIngredientCategory("Garlic powder")).toBe("Nuts, Seeds & Pantry");
+    expect(classifyIngredientCategory("Onion powder")).toBe("Nuts, Seeds & Pantry");
+    expect(classifyIngredientCategory("Black pepper")).toBe("Nuts, Seeds & Pantry");
+    expect(classifyIngredientCategory("Chicken broth")).toBe("Nuts, Seeds & Pantry");
+    expect(classifyIngredientCategory("Soy sauce")).toBe("Nuts, Seeds & Pantry");
+    expect(classifyIngredientCategory("Sparkling water")).toBe("Nuts, Seeds & Pantry");
+    expect(classifyIngredientCategory("Almond milk")).toBe("Dairy & Alternatives");
+    expect(classifyIngredientCategory("Oat milk")).toBe("Dairy & Alternatives");
+    expect(classifyIngredientCategory("Eggplant")).toBe("Produce");
   });
 });

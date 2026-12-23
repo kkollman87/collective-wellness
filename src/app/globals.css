@@ -952,6 +952,23 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .time-format-option-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .time-format-option-copy small { font-size: 11.5px; color: var(--muted); font-weight: 500; }
 .grocery-stores-sync-strip { margin-top: 10px; padding: 12px 14px; border-radius: 14px; background: #fbf8f1; border: 1px dashed #d8cebe; display: flex; flex-direction: column; gap: 8px; }
+.grocery-progress-track { width: 100%; height: 6px; border-radius: 999px; background: #ede5d8; overflow: hidden; margin-bottom: 14px; }
+.grocery-progress-fill { display: block; height: 100%; border-radius: 999px; background: var(--green); transition: width 0.2s ease; }
+.grocery-aisle-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.grocery-aisle-pill { border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 999px; padding: 5px 11px; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
+.grocery-aisle-pill:hover { border-color: var(--green); background: #f3f7f2; }
+.grocery-aisle-pill.active { background: var(--green); border-color: var(--green); color: #fff; }
+.grocery-category-head-actions { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.grocery-aisle-toggle-btn { border: 1px solid var(--line); background: #faf6ef; color: var(--ink); border-radius: 999px; padding: 3px 9px; font: inherit; font-size: 10px; font-weight: 700; cursor: pointer; }
+.grocery-aisle-toggle-btn:hover { border-color: var(--green); background: var(--mint); color: var(--green); }
+.grocery-merged-badge { padding: 2px 6px; border-radius: 999px; background: #f3ece0; color: #6b5d57; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.grocery-extra-items-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; padding: 9px 12px; border-radius: 12px; background: #fbf8f1; border: 1px solid #e7decb; }
+.grocery-extra-label { font-size: 11px; font-weight: 700; color: #645861; }
+.grocery-extra-chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; }
+.grocery-extra-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px; background: #fff; border: 1px solid #d9cfbe; font-size: 11px; color: var(--ink); max-width: 100%; overflow-wrap: anywhere; }
+.grocery-extra-chip button { border: 0; background: transparent; color: #7f2d24; font: inherit; font-size: 13px; font-weight: 700; line-height: 1; cursor: pointer; padding: 0 2px; }
+.grocery-clear-extras-btn { border: 1px solid #e2c5be; background: #fcf4f2; color: #7f2d24; border-radius: 999px; padding: 3px 9px; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+.grocery-clear-extras-btn:hover { background: #f6e1dc; border-color: var(--terracotta); }
 
 /* Floating Wearable Connection Reminder Prompt & Settings Toggle */
 .wearable-reminder-prompt { position: fixed; right: 20px; bottom: 20px; z-index: 60; width: min(420px, calc(100vw - 24px)); max-height: calc(100vh - 36px); overflow-y: auto; padding: 16px 18px; border-radius: 18px; background: linear-gradient(145deg, #ffffff 0%, #fbf7ee 68%, #eef4ec 100%); border: 1px solid #d5cab8; box-shadow: 0 18px 42px rgba(48, 38, 51, 0.22); display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; }

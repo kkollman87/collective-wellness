@@ -32,14 +32,15 @@ async function sessionUserId() {
   return verifySessionToken(store.get(SESSION_COOKIE)?.value)?.sub ?? null;
 }
 
-function cleanStringArray(value: unknown, maxLen: number): string[] {
+function cleanStringArray(value: unknown, maxLen: number, deduplicate = true): string[] {
   if (!Array.isArray(value)) return [];
   const seen = new Set<string>();
   const out: string[] = [];
   for (const item of value) {
     if (typeof item !== "string") continue;
     const trimmed = item.trim().slice(0, 120);
-    if (!trimmed || seen.has(trimmed)) continue;
+    if (!trimmed) continue;
+    if (deduplicate && seen.has(trimmed)) continue;
     seen.add(trimmed);
     out.push(trimmed);
     if (out.length >= maxLen) break;
@@ -87,8 +88,8 @@ async function saveGroceryState(request: Request) {
     if (!parsed.ok) return parsed.response;
     const body = parsed.body;
 
-    const checkedIds = cleanStringArray(body.checkedIds, 200);
-    const extraItems = cleanStringArray(body.extraItems, 80);
+    const checkedIds = cleanStringArray(body.checkedIds, 200, true);
+    const extraItems = cleanStringArray(body.extraItems, 80, false);
     const rawDays = Number(body.daysCount);
     const daysCount = VALID_DAY_COUNTS.has(rawDays) ? rawDays : 3;
 

@@ -7,6 +7,8 @@ import {
   loadExtraGroceryItems,
   saveCheckedGroceryIds,
   saveExtraGroceryItems,
+  splitIngredientInput,
+  type GroceryCategory,
   type RawGroceryIngredient,
 } from "../../lib/grocery";
 import { buildMultiDayMealPlan, type MealPlanConfig } from "../../lib/meals";
@@ -41,6 +43,7 @@ export default function GroceryList({
   const [daysCount, setDaysCount] = useState<number>(defaultDays);
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
   const [hideChecked, setHideChecked] = useState<boolean>(false);
+  const [activeCategory, setActiveCategory] = useState<GroceryCategory | "all">("all");
   const [extraInput, setExtraInput] = useState<string>("");
   const [customStoreInput, setCustomStoreInput] = useState<string>("");
   const [extraItems, setExtraItems] = useState<string[]>([]);
@@ -77,7 +80,8 @@ export default function GroceryList({
         if (!response.ok || !active || userEditedRef.current) return;
         const data = await response.json() as GroceryApiResponse;
         const mergedChecked = [...new Set([...(data.checkedIds ?? []), ...localChecked])];
-        const mergedExtras = [...new Set([...(data.extraItems ?? []), ...localExtras])];
+        const serverExtras = Array.isArray(data.extraItems) ? data.extraItems : [];
+        const mergedExtras = serverExtras.length > 0 ? serverExtras : localExtras;
         saveCheckedGroceryIds(mergedChecked, localStorage, userScope);
         saveExtraGroceryItems(mergedExtras, localStorage, userScope);
         setCheckedIds(mergedChecked);
@@ -159,7 +163,23 @@ export default function GroceryList({
     () => compiled.items.filter((item) => checkedSet.has(item.id)).length,
     [compiled.items, checkedSet],
   );
-  const allItemsHidden = hideChecked && compiled.totalItems > 0 && checkedInListCount >= compiled.totalItems;
+  const completionPercent =
+    compiled.totalItems > 0 ? Math.round((checkedInListCount / compiled.totalItems) * 100) : 0;
+  const effectiveCategory: GroceryCategory | "all" =
+    activeCategory === "all" || compiled.groups.some((group) => group.category === activeCategory)
+      ? activeCategory
+      : "all";
+  const visibleGroups = useMemo(
+    () =>
+      effectiveCategory === "all"
+        ? compiled.groups
+        : compiled.groups.filter((group) => group.category === effectiveCategory),
+    [compiled.groups, effectiveCategory],
+  );
+  const allItemsHidden =
+    hideChecked &&
+    visibleGroups.length > 0 &&
+    visibleGroups.every((group) => group.items.every((item) => checkedSet.has(item.id)));
 
   function updateChecked(updater: (current: string[]) => string[]) {
     userEditedRef.current = true;
@@ -172,6 +192,13 @@ export default function GroceryList({
     updateChecked((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
   }
 
+  function toggleAisleItems(itemIds: string[]) {
+    const allChecked = itemIds.length > 0 && itemIds.every((id) => checkedSet.has(id));
+    updateChecked((current) =>
+      allChecked ? current.filter((id) => !itemIds.includes(id)) : [...current, ...itemIds],
+    );
+  }
+
   function handleDaysChange(nextDays: number) {
     userEditedRef.current = true;
     setDaysCount(nextDays);
@@ -179,12 +206,25 @@ export default function GroceryList({
   }
 
   function addExtraIngredient(rawItem: string) {
-    const trimmed = rawItem.trim();
-    if (!trimmed) return;
+    const parsedItems = splitIngredientInput(rawItem);
+    if (parsedItems.length === 0) return;
     userEditedRef.current = true;
-    const nextExtras = [...stateRef.current.extraItems, trimmed];
+    const nextExtras = [...stateRef.current.extraItems, ...parsedItems].slice(0, 80);
     setExtraItems(nextExtras);
     persistGroceryState(stateRef.current.checkedIds, nextExtras, stateRef.current.daysCount);
+  }
+
+  function removeExtraIngredientAt(index: number) {
+    userEditedRef.current = true;
+    const nextExtras = stateRef.current.extraItems.filter((_, idx) => idx !== index);
+    setExtraItems(nextExtras);
+    persistGroceryState(stateRef.current.checkedIds, nextExtras, stateRef.current.daysCount);
+  }
+
+  function clearExtraIngredients() {
+    userEditedRef.current = true;
+    setExtraItems([]);
+    persistGroceryState(stateRef.current.checkedIds, [], stateRef.current.daysCount);
   }
 
   function handleAddExtra(event: React.FormEvent<HTMLFormElement>) {
@@ -220,6 +260,17 @@ export default function GroceryList({
             </button>
           ))}
         </div>
+      </div>
+
+      <div
+        className="grocery-progress-track"
+        role="progressbar"
+        aria-label="Grocery shopping list completion"
+        aria-valuemin={0}
+        aria-valuemax={compiled.totalItems}
+        aria-valuenow={checkedInListCount}
+      >
+        <span className="grocery-progress-fill" style={{ width: `${completionPercent}%` }} />
       </div>
 
       <div className="grocery-toolbar">
@@ -276,6 +327,64 @@ export default function GroceryList({
           </button>
         ))}
       </div>
+
+      {extraItems.length > 0 && (
+        <div className="grocery-extra-items-bar" data-testid="grocery-extra-items-bar">
+          <span className="grocery-extra-label">Added &amp; merged ({extraItems.length}):</span>
+          <div className="grocery-extra-chips">
+            {extraItems.map((item, idx) => (
+              <span key={`${item}-${idx}`} className="grocery-extra-chip" data-testid="grocery-extra-chip">
+                {item}
+                <button
+                  type="button"
+                  aria-label={`Remove added ingredient ${item}`}
+                  onClick={() => removeExtraIngredientAt(idx)}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="grocery-clear-extras-btn"
+            data-testid="grocery-clear-extras-btn"
+            onClick={clearExtraIngredients}
+          >
+            Clear added
+          </button>
+        </div>
+      )}
+
+      {compiled.groups.length > 1 && (
+        <div className="grocery-aisle-filters" role="group" aria-label="Filter grocery list by aisle" data-testid="grocery-aisle-filters">
+          <button
+            type="button"
+            aria-pressed={effectiveCategory === "all"}
+            className={effectiveCategory === "all" ? "grocery-aisle-pill active" : "grocery-aisle-pill"}
+            data-testid="grocery-filter-all"
+            onClick={() => setActiveCategory("all")}
+          >
+            All aisles ({compiled.totalItems})
+          </button>
+          {compiled.groups.map((group) => {
+            const catSlug = group.category.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+            const active = effectiveCategory === group.category;
+            return (
+              <button
+                key={group.category}
+                type="button"
+                aria-pressed={active}
+                className={active ? "grocery-aisle-pill active" : "grocery-aisle-pill"}
+                data-testid={`grocery-filter-${catSlug}`}
+                onClick={() => setActiveCategory(group.category)}
+              >
+                {group.category} ({group.items.length})
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {onAddGroceryStore && (
         <div className="grocery-stores-sync-strip" data-testid="grocery-preferred-stores">
@@ -337,9 +446,10 @@ export default function GroceryList({
               Show checked items
             </button>
           </div>
-        ) : compiled.groups.map((group) => {
+        ) : visibleGroups.map((group) => {
           const visibleItems = hideChecked ? group.items.filter((item) => !checkedSet.has(item.id)) : group.items;
           const groupCheckedCount = group.items.filter((item) => checkedSet.has(item.id)).length;
+          const groupAllChecked = group.items.length > 0 && groupCheckedCount === group.items.length;
           if (visibleItems.length === 0) return null;
 
           const catSlug = group.category.toLowerCase().replace(/[^a-z0-9]+/g, "-");
@@ -352,9 +462,19 @@ export default function GroceryList({
             >
               <header className="grocery-category-head">
                 <h3 id={`grocery-heading-${catSlug}`}>{group.category}</h3>
-                <span className="module-tag">
-                  {groupCheckedCount}/{group.items.length} CHECKED
-                </span>
+                <div className="grocery-category-head-actions">
+                  <span className="module-tag">
+                    {groupCheckedCount}/{group.items.length} CHECKED
+                  </span>
+                  <button
+                    type="button"
+                    className="grocery-aisle-toggle-btn"
+                    data-testid={`grocery-toggle-aisle-${catSlug}`}
+                    onClick={() => toggleAisleItems(group.items.map((item) => item.id))}
+                  >
+                    {groupAllChecked ? "Uncheck aisle" : "Check aisle"}
+                  </button>
+                </div>
               </header>
 
               <ul className="grocery-item-list">
@@ -369,6 +489,15 @@ export default function GroceryList({
                           onChange={() => toggleItem(item.id)}
                         />
                         <span className="grocery-item-name">{item.name}</span>
+                        {item.occurrences > 1 && (
+                          <span
+                            className="grocery-merged-badge"
+                            data-testid={`grocery-merged-${item.id}`}
+                            title={`Merged from ${item.occurrences} meal ingredients`}
+                          >
+                            ×{item.occurrences}
+                          </span>
+                        )}
                         <span className="grocery-item-qty" data-testid={`grocery-qty-${item.id}`}>
                           {item.quantityDisplay}
                         </span>

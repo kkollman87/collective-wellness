@@ -62,3 +62,81 @@ test("multi-day grocery list deduplicates, normalizes added units, groups by ais
   await reloadMeals;
   await expect(page.getByRole("checkbox", { name: /Olive oil/ })).toBeChecked();
 });
+
+test("batch-adds comma-separated ingredients, groups compound pantry items accurately, filters by aisle, and checks entire aisles cleanly on mobile", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+
+  let savedGrocery = { checkedIds: [] as string[], extraItems: [] as string[], daysCount: 3 };
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({ json: { user: { id: "user-grocery-2", email: "nina@example.test", displayName: "Nina Patel" } } }),
+  );
+  await page.route("**/api/meals", (route) =>
+    route.fulfill({
+      json: {
+        planVersion: 1,
+        config: {
+          fastingWindow: "16:8",
+          eatingStartTime: "12:00",
+          eatingEndTime: "20:00",
+          macroTargets: { calories: 2000, proteinG: 140, carbsG: 210, fatG: 65 },
+          dietaryExclusions: [],
+          groceryStores: ["Trader Joe's"],
+          fastingTimer: {
+            status: "eating",
+            startedAtIso: null,
+            targetEndAtIso: null,
+            targetDurationHours: 16,
+            pausedRemainingMs: null,
+            updatedAtIso: new Date().toISOString(),
+          },
+        },
+      },
+    }),
+  );
+  await page.route("**/api/grocery", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({ json: savedGrocery });
+      return;
+    }
+    savedGrocery = route.request().postDataJSON() as typeof savedGrocery;
+    await route.fulfill({ json: savedGrocery });
+  });
+
+  await page.goto("/nutrition");
+  await expect(page.getByTestId("grocery-aisle-filters")).toBeVisible();
+
+  // Batch-add comma-separated items including compound pantry ("almond butter"), container unit ("2 cloves garlic"), and "of" phrasing.
+  await page
+    .getByLabel("Add ingredient")
+    .fill("2 tbsp of extra virgin olive oil, 2 cloves garlic, 1 jar almond butter");
+  await page.getByRole("button", { name: /Add & merge/ }).click();
+
+  await expect(page.getByTestId("grocery-extra-chip")).toHaveCount(3);
+  await expect(page.getByTestId("grocery-qty-garlic")).toHaveText("2 cloves");
+  // Almond butter must be grouped under Nuts, Seeds & Pantry (never Dairy & Alternatives).
+  await expect(page.getByTestId("grocery-category-nuts-seeds-pantry")).toContainText("Almond butter");
+  await expect(page.getByTestId("grocery-qty-almond-butter")).toHaveText("1 jar");
+  // Multi-day duplicate badge renders for merged Olive oil.
+  await expect(page.getByTestId("grocery-merged-olive-oil")).toBeVisible();
+
+  // Filter strictly to Produce aisle and check off the entire aisle in one tap.
+  await page.getByTestId("grocery-filter-produce").click();
+  await expect(page.getByTestId("grocery-category-produce")).toBeVisible();
+  await expect(page.getByTestId("grocery-category-nuts-seeds-pantry")).toHaveCount(0);
+
+  await page.getByTestId("grocery-toggle-aisle-produce").click();
+  await expect(page.getByTestId("grocery-toggle-aisle-produce")).toHaveText("Uncheck aisle");
+
+  // Restore all aisles & remove one added extra chip cleanly.
+  await page.getByTestId("grocery-filter-all").click();
+  await expect(page.getByTestId("grocery-category-nuts-seeds-pantry")).toBeVisible();
+  await page.getByRole("button", { name: "Remove added ingredient 1 jar almond butter" }).click();
+  await expect(page.getByTestId("grocery-extra-chip")).toHaveCount(2);
+  await expect(page.getByTestId("grocery-category-nuts-seeds-pantry")).not.toContainText("Almond butter");
+
+  // Zero horizontal overflow at 375px mobile width.
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+});
