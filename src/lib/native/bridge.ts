@@ -35,6 +35,11 @@ export type AndroidNativeBridgeApi = {
   openAuthUrlInCustomTab?: (url: string) => boolean | void;
   requestCalendarAndAccountPermissions?: () => boolean | void;
   getCalendarPermissionStatus?: () => string;
+  getUmpConsentStatus?: () => string;
+  setUmpConsentStatus?: (status: string, personalizedAds: boolean) => string;
+  setAdMobBannerVisible?: (visible: boolean, adFree: boolean) => boolean | void;
+  getAdMobBannerStatus?: () => string;
+  launchPlayBillingPurchase?: (productId: string) => string;
 };
 
 export type AndroidAlarmManagerApi = {
