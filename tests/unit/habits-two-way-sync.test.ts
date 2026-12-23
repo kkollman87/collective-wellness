@@ -40,6 +40,20 @@ vi.mock("../../src/lib/db", async (importOriginal) => {
         return [];
       }
 
+      if (q.startsWith("SELECT completed FROM habit_logs")) {
+        const [userId, habitKey, localDate] = values as [string, string, string];
+        const existing = db.habitLogs.get(`${userId}:${habitKey}:${localDate}`);
+        return existing ? [{ completed: existing.completed }] : [];
+      }
+
+      if (q.startsWith("INSERT INTO habit_logs")) {
+        const [userId, habitKey, localDate, completed] = values as [string, string, string, boolean];
+        const key = `${userId}:${habitKey}:${localDate}`;
+        const row = { user_id: userId, habit_key: habitKey, local_date: localDate, completed: Boolean(completed) };
+        db.habitLogs.set(key, row);
+        return [{ ...row, updated_at: "2026-12-22T20:00:00.000Z" }];
+      }
+
       if (q.startsWith("SELECT habit_key, local_date::text")) {
         const userId = String(values[0]);
         return Array.from(db.habitLogs.values())
@@ -166,10 +180,109 @@ describe("/api/habits two-way dynamic custom habit CRUD & Neon persistence", () 
     const missingKey = await deleteHabit(new Request("http://localhost/api/habits", { method: "DELETE" }));
     expect(missingKey.status).toBe(400);
 
+    const builtInDelete = await deleteHabit(
+      new Request("http://localhost/api/habits?habitKey=meditation", { method: "DELETE" }),
+    );
+    expect(builtInDelete.status).toBe(400);
+
+    const invalidCheckIn = await postHabit(
+      new Request("http://localhost/api/habits", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ habitKey: "bogus-habit", localDate: "2026-12-22", completed: true, timezone: "UTC" }),
+      }),
+    );
+    expect(invalidCheckIn.status).toBe(400);
+
     db.sessionUserId = null;
     const unauthDel = await deleteHabit(
       new Request("http://localhost/api/habits?habitKey=custom-stretch", { method: "DELETE" }),
     );
     expect(unauthDel.status).toBe(401);
+  });
+
+  it("persists custom habit check-ins to habit_logs, computes customStreaks & monthly counts, and cleans up logs on delete", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-22T16:00:00.000Z"));
+
+      // 1. Create custom habit
+      const createRes = await postHabit(
+        new Request("http://localhost/api/habits", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "create_habit", label: "Evening Mobility" }),
+        }),
+      );
+      expect(createRes.status).toBe(201);
+      const { habit } = (await createRes.json()) as { habit: CustomHabitItem };
+      expect(habit.key).toBe("custom-evening-mobility");
+
+      // 2. Check in yesterday and today via POST /api/habits
+      const yestRes = await postHabit(
+        new Request("http://localhost/api/habits", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            habitKey: habit.key,
+            localDate: "2026-12-21",
+            completed: true,
+            timezone: "UTC",
+          }),
+        }),
+      );
+      expect(yestRes.status).toBe(200);
+
+      const todayRes = await postHabit(
+        new Request("http://localhost/api/habits", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            habitKey: habit.key,
+            localDate: "2026-12-22",
+            completed: true,
+            timezone: "UTC",
+          }),
+        }),
+      );
+      expect(todayRes.status).toBe(200);
+      const todayJson = (await todayRes.json()) as {
+        customStreaks: Array<{ habitKey: string; currentStreak: number; longestStreak: number; completedToday: boolean }>;
+        customMonthlyItems: Array<{ habitKey: string; completedDaysInMonth: number }>;
+      };
+      expect(todayJson.customStreaks).toHaveLength(1);
+      expect(todayJson.customStreaks[0]).toMatchObject({
+        habitKey: habit.key,
+        currentStreak: 2,
+        longestStreak: 2,
+        completedToday: true,
+      });
+      expect(todayJson.customMonthlyItems[0]).toMatchObject({
+        habitKey: habit.key,
+        completedDaysInMonth: 2,
+      });
+
+      // 3. GET /api/habits returns custom habit logs and customStreaks
+      const getRes = await getHabits(new Request("http://localhost/api/habits?timezone=UTC"));
+      expect(getRes.status).toBe(200);
+      const getJson = (await getRes.json()) as {
+        logs: Array<{ habitKey: string; localDate: string; completed: boolean }>;
+        customStreaks: Array<{ habitKey: string; currentStreak: number }>;
+      };
+      expect(getJson.logs.filter((l) => l.habitKey === habit.key)).toHaveLength(2);
+      expect(getJson.customStreaks[0].currentStreak).toBe(2);
+
+      // 4. DELETE removes both user_custom_habits and habit_logs
+      const delRes = await deleteHabit(
+        new Request(`http://localhost/api/habits?habitKey=${encodeURIComponent(habit.key)}`, { method: "DELETE" }),
+      );
+      expect(delRes.status).toBe(200);
+      const delJson = (await delRes.json()) as { logs: unknown[]; customHabits: CustomHabitItem[] };
+      expect(delJson.customHabits).toEqual([]);
+      expect(delJson.logs).toEqual([]);
+      expect(db.habitLogs.size).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

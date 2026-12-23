@@ -6,16 +6,19 @@ import { useAuth } from "../../lib/auth-provider";
 import {
   buildHabitCompletionLookup,
   calculateAllHabitStreaks,
+  calculateCustomHabitStreaks,
+  calculateCustomMonthlyItems,
   calculateMonthlyHabitSummary,
   deduplicateHabitLogs,
   formatDateKeyLong,
   formatWeekRangeLabel,
   getCurrentWeekDays,
   getZonedDateKey,
+  isValidCustomHabitKey,
   loadLocalHabitLogs,
   saveLocalHabitLogs,
-  type HabitBaselineKey,
   type HabitCheckInRecord,
+  type HabitKey,
 } from "../../lib/habits";
 import { dailyMeditations, meditationEmbedUrl, meditationWatchUrl } from "../../lib/mindfulness";
 import {
@@ -31,12 +34,22 @@ import {
 import RealtimeAnalyticsPanel from "../analytics/realtime-analytics-panel";
 import { BreathingExerciseModal } from "./breathing-exercise";
 
+const MAX_CUSTOM_HABITS = 12;
+const QUICK_CUSTOM_HABIT_SUGGESTIONS = [
+  "10-min Mobility",
+  "Evening Reading",
+  "Cold Shower",
+  "Gratitude Walk",
+  "Foam Roll",
+] as const;
+
 type HabitsApiResponse = {
   timezone?: string;
   todayKey?: string;
   logs?: HabitCheckInRecord[];
   customHabits?: CustomHabitItem[];
   deduplicated?: boolean;
+  error?: string;
 };
 
 function detectBrowserTimezone(): string {
@@ -58,8 +71,10 @@ export default function HabitTracker() {
   const [statusWarning, setStatusWarning] = useState<boolean>(false);
   const [breathingOpen, setBreathingOpen] = useState<boolean>(false);
   const [customHabits, setCustomHabits] = useState<CustomHabitItem[]>([]);
-  const [customChecks, setCustomChecks] = useState<Record<string, boolean>>({});
   const [newCustomHabit, setNewCustomHabit] = useState<string>("");
+  const [customHabitError, setCustomHabitError] = useState<string>("");
+  const [lastDeletedHabit, setLastDeletedHabit] = useState<CustomHabitItem | null>(null);
+  const [syncingCustomKey, setSyncingCustomKey] = useState<string | null>(null);
 
   const mountedRef = useRef(true);
   const userToggledRef = useRef(false);
@@ -92,45 +107,43 @@ export default function HabitTracker() {
       if (!active) return;
       const prof = loadOnboardingProfile(window.localStorage, userScope);
       setCustomHabits(prof.customHabits);
-      try {
-        const raw = window.localStorage.getItem(`collective-wellness:custom-habit-checks:${userScope ?? "guest"}`);
-        if (raw) setCustomChecks(JSON.parse(raw) as Record<string, boolean>);
-      } catch {
-        /* ignore malformed check map */
-      }
     });
     return () => {
       active = false;
     };
   }, [ready, userScope]);
 
-  function toggleCustomHabitToday(habitKey: string, checked: boolean) {
-    const mapKey = `${habitKey}:${todayKey}`;
-    setCustomChecks((prev) => {
-      const next = { ...prev, [mapKey]: checked };
-      try {
-        window.localStorage.setItem(
-          `collective-wellness:custom-habit-checks:${userScope ?? "guest"}`,
-          JSON.stringify(next),
-        );
-      } catch {
-        /* ignore storage quota errors */
-      }
-      return next;
-    });
-  }
+  const broadcastHabitsUpdate = useCallback((nextLogs: HabitCheckInRecord[]) => {
+    try {
+      window.dispatchEvent(new CustomEvent("collective-wellness:habits-updated", { detail: nextLogs }));
+    } catch {
+      /* ignore non-browser event errors */
+    }
+  }, []);
 
-  function handleAddCustomHabitInApp() {
-    const clean = newCustomHabit.trim().replace(/\s+/g, " ").slice(0, 52);
-    if (!clean) return;
-    const key = slugifyCustomHabitKey(clean);
+  async function addCustomHabitByLabel(rawInput: string, explicitKey?: string) {
+    const clean = rawInput.trim().replace(/\s+/g, " ").slice(0, 52);
+    if (!clean) {
+      setCustomHabitError("Enter a habit name to add it.");
+      return;
+    }
+    const key = explicitKey && isValidCustomHabitKey(explicitKey) ? explicitKey : slugifyCustomHabitKey(clean);
     if (customHabits.some((item) => item.key === key || item.label.toLowerCase() === clean.toLowerCase())) {
+      setCustomHabitError(`"${clean}" is already in your custom habits.`);
       setNewCustomHabit("");
       return;
     }
-    const nextList: CustomHabitItem[] = [...customHabits, { key, label: clean }].slice(0, 12);
+    if (customHabits.length >= MAX_CUSTOM_HABITS) {
+      setCustomHabitError(`You can track up to ${MAX_CUSTOM_HABITS} custom habits at a time.`);
+      return;
+    }
+
+    setCustomHabitError("");
+    setLastDeletedHabit(null);
+    const nextList: CustomHabitItem[] = [...customHabits, { key, label: clean }].slice(0, MAX_CUSTOM_HABITS);
     setCustomHabits(nextList);
     setNewCustomHabit("");
+    setSyncingCustomKey(key);
 
     const currentProfile = loadOnboardingProfile(window.localStorage, userScope);
     const updated = saveOnboardingProfile(
@@ -139,18 +152,46 @@ export default function HabitTracker() {
       userScope,
     );
     window.dispatchEvent(
-      new CustomEvent<OnboardingProfile>("collective-wellness:profile-updated", { detail: normalizeOnboardingProfile(updated) }),
+      new CustomEvent<OnboardingProfile>("collective-wellness:profile-updated", {
+        detail: normalizeOnboardingProfile(updated),
+      }),
     );
     setStatusWarning(false);
     setStatusMessage(`Added custom habit "${clean}" and synced with your questionnaire.`);
 
     if (userScope) {
-      void fetch("/api/habits", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "create_habit", habitKey: key, label: clean }),
-      }).catch(() => undefined);
+      try {
+        const res = await fetch("/api/habits", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "create_habit", habitKey: key, label: clean }),
+        });
+        if (!res.ok && mountedRef.current) {
+          setStatusWarning(true);
+          setStatusMessage(`Saved "${clean}" locally. Cloud habit sync failed — try again.`);
+        } else if (res.ok && mountedRef.current) {
+          const data = (await res.json()) as HabitsApiResponse;
+          if (Array.isArray(data.customHabits)) {
+            setCustomHabits(data.customHabits);
+            const synced = saveOnboardingProfile(
+              { ...loadOnboardingProfile(window.localStorage, userScope), customHabits: data.customHabits },
+              window.localStorage,
+              userScope,
+            );
+            window.dispatchEvent(
+              new CustomEvent<OnboardingProfile>("collective-wellness:profile-updated", {
+                detail: normalizeOnboardingProfile(synced),
+              }),
+            );
+          }
+        }
+      } catch {
+        if (mountedRef.current) {
+          setStatusWarning(true);
+          setStatusMessage(`Saved "${clean}" locally. Cloud sync unavailable.`);
+        }
+      }
 
       void fetch("/api/settings", {
         method: "PATCH",
@@ -159,28 +200,32 @@ export default function HabitTracker() {
         body: JSON.stringify({ onboardingProfile: updated }),
       }).catch(() => undefined);
     }
+
+    if (mountedRef.current) {
+      setSyncingCustomKey(null);
+    }
   }
 
-  function handleRemoveCustomHabitInApp(habitKey: string, label: string) {
+  function handleAddCustomHabitInApp() {
+    void addCustomHabitByLabel(newCustomHabit);
+  }
+
+  async function handleRemoveCustomHabitInApp(habitKey: string, label: string) {
+    setCustomHabitError("");
+    setSyncingCustomKey(habitKey);
     const nextList = customHabits.filter((item) => item.key !== habitKey);
     setCustomHabits(nextList);
+    setLastDeletedHabit({ key: habitKey, label });
 
-    // Clean up local check state for removed habit
-    setCustomChecks((prev) => {
-      const next: Record<string, boolean> = {};
-      for (const [k, v] of Object.entries(prev)) {
-        if (!k.startsWith(`${habitKey}:`)) next[k] = v;
-      }
-      try {
-        window.localStorage.setItem(
-          `collective-wellness:custom-habit-checks:${userScope ?? "guest"}`,
-          JSON.stringify(next),
-        );
-      } catch {
-        /* ignore storage quota errors */
-      }
-      return next;
-    });
+    // Remove local habit logs belonging to the deleted custom habit
+    const filteredLogs = saveLocalHabitLogs(
+      logsRef.current.filter((entry) => entry.habitKey !== habitKey),
+      window.localStorage,
+      userScope,
+    );
+    logsRef.current = filteredLogs;
+    setLogs(filteredLogs);
+    broadcastHabitsUpdate(filteredLogs);
 
     const currentProfile = loadOnboardingProfile(window.localStorage, userScope);
     const updated = saveOnboardingProfile(
@@ -189,16 +234,29 @@ export default function HabitTracker() {
       userScope,
     );
     window.dispatchEvent(
-      new CustomEvent<OnboardingProfile>("collective-wellness:profile-updated", { detail: normalizeOnboardingProfile(updated) }),
+      new CustomEvent<OnboardingProfile>("collective-wellness:profile-updated", {
+        detail: normalizeOnboardingProfile(updated),
+      }),
     );
     setStatusWarning(false);
     setStatusMessage(`Removed custom habit "${label}" and synced with your questionnaire.`);
 
     if (userScope) {
-      void fetch(`/api/habits?habitKey=${encodeURIComponent(habitKey)}`, {
-        method: "DELETE",
-        credentials: "same-origin",
-      }).catch(() => undefined);
+      try {
+        const res = await fetch(`/api/habits?habitKey=${encodeURIComponent(habitKey)}`, {
+          method: "DELETE",
+          credentials: "same-origin",
+        });
+        if (!res.ok && mountedRef.current) {
+          setStatusWarning(true);
+          setStatusMessage(`Removed "${label}" locally. Cloud habit sync failed — try again.`);
+        }
+      } catch {
+        if (mountedRef.current) {
+          setStatusWarning(true);
+          setStatusMessage(`Removed "${label}" locally. Cloud sync unavailable.`);
+        }
+      }
 
       void fetch("/api/settings", {
         method: "PATCH",
@@ -207,6 +265,17 @@ export default function HabitTracker() {
         body: JSON.stringify({ onboardingProfile: updated }),
       }).catch(() => undefined);
     }
+
+    if (mountedRef.current) {
+      setSyncingCustomKey(null);
+    }
+  }
+
+  function handleUndoDeleteCustomHabit() {
+    if (!lastDeletedHabit) return;
+    const target = lastDeletedHabit;
+    setLastDeletedHabit(null);
+    void addCustomHabitByLabel(target.label, target.key);
   }
 
   // Keep todayKey aligned with the user's selected IANA timezone across midnight rollovers.
@@ -274,18 +343,40 @@ export default function HabitTracker() {
   }, [ready, timezone, userScope]);
 
   const streaks = useMemo(() => calculateAllHabitStreaks(logs, todayKey), [logs, todayKey]);
+  const customStreaks = useMemo(
+    () => calculateCustomHabitStreaks(logs, customHabits, todayKey),
+    [logs, customHabits, todayKey],
+  );
+  const customStreakByKey = useMemo(() => {
+    const map = new Map<string, (typeof customStreaks)[number]>();
+    for (const item of customStreaks) {
+      map.set(item.habitKey, item);
+    }
+    return map;
+  }, [customStreaks]);
   const weekDays = useMemo(() => getCurrentWeekDays(todayKey), [todayKey]);
   const weekRangeLabel = useMemo(() => formatWeekRangeLabel(weekDays), [weekDays]);
   const formattedTodayLong = useMemo(() => formatDateKeyLong(todayKey), [todayKey]);
   const completionLookup = useMemo(() => buildHabitCompletionLookup(logs), [logs]);
   const monthlySummary = useMemo(() => calculateMonthlyHabitSummary(logs, todayKey), [logs, todayKey]);
+  const customMonthlyItems = useMemo(
+    () => calculateCustomMonthlyItems(logs, customHabits, todayKey),
+    [logs, customHabits, todayKey],
+  );
   const monthlyByHabit = useMemo(() => {
-    const map = new Map<HabitBaselineKey, { completedDaysInMonth: number; daysInMonth: number; completionRate: number }>();
+    const map = new Map<HabitKey, { completedDaysInMonth: number; daysInMonth: number; completionRate: number }>();
     for (const item of monthlySummary.perHabit) {
       map.set(item.habitKey, item);
     }
+    for (const item of customMonthlyItems) {
+      map.set(item.habitKey, item);
+    }
     return map;
-  }, [monthlySummary]);
+  }, [monthlySummary, customMonthlyItems]);
+  const availableQuickSuggestions = useMemo(() => {
+    const existingLabels = new Set(customHabits.map((h) => h.label.toLowerCase()));
+    return QUICK_CUSTOM_HABIT_SUGGESTIONS.filter((label) => !existingLabels.has(label.toLowerCase()));
+  }, [customHabits]);
 
   const todayWeekEntry = useMemo(
     () => weekDays.find((day) => day.isToday) ?? weekDays[0],
@@ -319,16 +410,8 @@ export default function HabitTracker() {
       : [timezone, ...TIMEZONE_OPTIONS];
   }, [timezone]);
 
-  const broadcastHabitsUpdate = useCallback((nextLogs: HabitCheckInRecord[]) => {
-    try {
-      window.dispatchEvent(new CustomEvent("collective-wellness:habits-updated", { detail: nextLogs }));
-    } catch {
-      /* ignore non-browser event errors */
-    }
-  }, []);
-
   const recordCheckIn = useCallback(
-    async (habitKey: HabitBaselineKey, targetDate: string, completed: boolean) => {
+    async (habitKey: HabitKey, targetDate: string, completed: boolean) => {
       const lockKey = `${habitKey}:${targetDate}`;
       if (pendingHabitsRef.current.has(lockKey)) return;
 
@@ -519,36 +602,96 @@ export default function HabitTracker() {
 
           <div className="custom-habits-strip" data-testid="habits-custom-section">
             <div className="custom-habits-strip-head">
-              <span className="eyebrow">CUSTOM HABITS · TWO-WAY SYNC</span>
-              <div className="custom-option-row compact">
+              <div className="custom-habits-title-group">
+                <span className="eyebrow">CUSTOM HABITS · TWO-WAY SYNC</span>
+                <span className="custom-habits-counter" data-testid="habits-custom-count">
+                  {customHabits.length} / {MAX_CUSTOM_HABITS}
+                </span>
+                <Link href="/onboarding#habits" className="custom-habits-sync-link">
+                  Edit in questionnaire →
+                </Link>
+              </div>
+              <form
+                className="custom-option-row compact"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleAddCustomHabitInApp();
+                }}
+              >
                 <input
                   type="text"
+                  maxLength={52}
                   placeholder="Add custom habit (syncs with questionnaire)..."
                   aria-label="Add custom habit in Habits tracker"
                   data-testid="habits-add-custom-input"
                   value={newCustomHabit}
-                  onChange={(e) => setNewCustomHabit(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      handleAddCustomHabitInApp();
-                    }
+                  onChange={(e) => {
+                    setNewCustomHabit(e.target.value);
+                    if (customHabitError) setCustomHabitError("");
                   }}
                 />
                 <button
-                  type="button"
+                  type="submit"
                   className="secondary-button"
                   data-testid="habits-add-custom-btn"
-                  onClick={handleAddCustomHabitInApp}
+                  disabled={customHabits.length >= MAX_CUSTOM_HABITS || syncingCustomKey !== null}
                 >
                   Add habit +
                 </button>
-              </div>
+              </form>
             </div>
+
+            {customHabitError && (
+              <p role="alert" className="custom-habit-validation-error" data-testid="habits-custom-error">
+                {customHabitError}
+              </p>
+            )}
+
+            {availableQuickSuggestions.length > 0 && customHabits.length < MAX_CUSTOM_HABITS && (
+              <div
+                className="custom-habit-suggestions"
+                aria-label="Quick-add custom habit suggestions"
+                data-testid="habits-quick-add-suggestions"
+              >
+                <span className="custom-habit-suggestions-label">Quick add:</span>
+                {availableQuickSuggestions.map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    className="custom-habit-suggestion-chip"
+                    data-testid={`habits-quick-add-${slugifyCustomHabitKey(suggestion)}`}
+                    disabled={syncingCustomKey !== null}
+                    onClick={() => void addCustomHabitByLabel(suggestion)}
+                  >
+                    + {suggestion}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {lastDeletedHabit && (
+              <div className="custom-habit-undo-bar" data-testid="habits-undo-banner">
+                <span>
+                  Deleted <strong>{lastDeletedHabit.label}</strong> from Habits &amp; Questionnaire.
+                </span>
+                <button
+                  type="button"
+                  className="custom-habit-undo-btn"
+                  data-testid="habits-undo-delete-btn"
+                  onClick={handleUndoDeleteCustomHabit}
+                >
+                  Undo delete
+                </button>
+              </div>
+            )}
+
             {customHabits.length > 0 && (
               <ul className="custom-habits-list" data-testid="habits-custom-list">
                 {customHabits.map((custom) => {
-                  const checked = Boolean(customChecks[`${custom.key}:${todayKey}`]);
+                  const streak = customStreakByKey.get(custom.key);
+                  const checked = Boolean(streak?.completedToday ?? completionLookup.has(`${custom.key}:${todayKey}`));
+                  const monthly = monthlyByHabit.get(custom.key as HabitKey);
+                  const currentStreakDays = streak?.currentStreak ?? 0;
                   return (
                     <li
                       key={custom.key}
@@ -560,11 +703,21 @@ export default function HabitTracker() {
                           type="checkbox"
                           checked={checked}
                           aria-label={`Check in ${custom.label}`}
-                          onChange={(e) => toggleCustomHabitToday(custom.key, e.target.checked)}
+                          onChange={(e) => {
+                            if (isValidCustomHabitKey(custom.key)) {
+                              void recordCheckIn(custom.key, todayKey, e.target.checked);
+                            }
+                          }}
                         />
                         <span>{custom.label}</span>
                       </label>
                       <div className="custom-habit-row-actions">
+                        <span className="streak-pill compact" data-testid={`streak-current-${custom.key}`}>
+                          {currentStreakDays} day streak
+                        </span>
+                        <small className="custom-habit-month-meta">
+                          {monthly?.completedDaysInMonth ?? 0}/{monthlySummary.daysInMonth} mo
+                        </small>
                         <span className="sh-status-badge tone-sage">
                           {checked ? "Done today ✓" : "Custom"}
                         </span>
@@ -573,7 +726,8 @@ export default function HabitTracker() {
                           className="custom-habit-remove-btn"
                           aria-label={`Remove custom habit ${custom.label}`}
                           data-testid={`habits-remove-custom-${custom.key}`}
-                          onClick={() => handleRemoveCustomHabitInApp(custom.key, custom.label)}
+                          disabled={syncingCustomKey === custom.key}
+                          onClick={() => void handleRemoveCustomHabitInApp(custom.key, custom.label)}
                         >
                           Remove ×
                         </button>
@@ -704,6 +858,86 @@ export default function HabitTracker() {
                 </div>
               );
             })}
+            {customStreaks.map((item) => {
+              const monthlyItem = monthlyByHabit.get(item.habitKey);
+              return (
+                <div
+                  key={item.habitKey}
+                  className="habit-week-grid-row is-custom-row"
+                  data-testid={`habit-grid-row-${item.habitKey}`}
+                >
+                  <div className="habit-grid-habit-cell">
+                    <div className="habit-grid-custom-title-row">
+                      <strong>{item.label}</strong>
+                      <button
+                        type="button"
+                        className="habit-grid-delete-btn"
+                        aria-label={`Delete ${item.label} from weekly grid`}
+                        data-testid={`habit-grid-delete-${item.habitKey}`}
+                        title={`Remove ${item.label}`}
+                        onClick={() => void handleRemoveCustomHabitInApp(item.habitKey, item.label)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                    <small>
+                      Custom · {item.currentStreak}d streak · {monthlyItem?.completedDaysInMonth ?? 0}/{monthlySummary.daysInMonth} mo
+                    </small>
+                  </div>
+
+                  <div
+                    className="habit-grid-days-cells"
+                    role="list"
+                    aria-label={`Last 7 days for ${item.label}`}
+                  >
+                    {weekDays.map((day) => {
+                      const isChecked = completionLookup.has(`${item.habitKey}:${day.dateKey}`);
+                      const cellClass = [
+                        "habit-grid-cell",
+                        day.isToday ? "is-today" : "",
+                        day.isFuture ? "is-future" : "",
+                        isChecked ? "is-done" : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ");
+
+                      return (
+                        <div
+                          key={day.dateKey}
+                          role="listitem"
+                          className={cellClass}
+                          data-today={day.isToday ? "true" : "false"}
+                          data-date={day.dateKey}
+                        >
+                          <button
+                            type="button"
+                            className={isChecked ? "habit-grid-toggle checked" : "habit-grid-toggle"}
+                            aria-pressed={isChecked}
+                            disabled={day.isFuture}
+                            aria-label={
+                              day.isFuture
+                                ? `${item.label} for ${day.weekdayName} (${day.dateKey}) — upcoming day`
+                                : `${isChecked ? "Uncheck" : "Check off"} ${item.label} for ${day.weekdayName} (${day.dateKey})`
+                            }
+                            title={
+                              day.isFuture
+                                ? `${item.label} · ${day.weekdayName} ${day.dateKey}: Upcoming`
+                                : `${item.label} · ${day.weekdayName} ${day.dateKey}: ${isChecked ? "Completed" : "Not completed"}`
+                            }
+                            data-testid={`habit-grid-toggle-${item.habitKey}-${day.weekdayName.toLowerCase()}`}
+                            data-date={day.dateKey}
+                            data-today={day.isToday ? "true" : "false"}
+                            onClick={() => void recordCheckIn(item.habitKey, day.dateKey, !isChecked)}
+                          >
+                            <span aria-hidden="true">{isChecked ? "✓" : ""}</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </section>
 
@@ -740,8 +974,10 @@ export default function HabitTracker() {
           </div>
 
           <div className="habit-monthly-list">
-            {monthlySummary.perHabit.map((entry) => {
-              const streakInfo = streaks.find((s) => s.habitKey === entry.habitKey);
+            {[...monthlySummary.perHabit, ...customMonthlyItems].map((entry) => {
+              const streakInfo =
+                streaks.find((s) => s.habitKey === entry.habitKey) ??
+                customStreakByKey.get(entry.habitKey);
               return (
                 <div
                   key={entry.habitKey}

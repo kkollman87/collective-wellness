@@ -8,8 +8,11 @@ import {
 
 export { HABIT_BASELINE_KEYS, HABIT_BASELINE_LABELS, type HabitBaselineKey };
 
+export type CustomHabitKey = `custom-${string}`;
+export type HabitKey = HabitBaselineKey | CustomHabitKey;
+
 export type HabitCheckInRecord = {
-  habitKey: HabitBaselineKey;
+  habitKey: HabitKey;
   localDate: string; // YYYY-MM-DD resolved in the user's IANA timezone
   completed: boolean;
   updatedAt?: string | null;
@@ -37,7 +40,7 @@ export type HabitWeekDay = {
 };
 
 export type HabitMonthlyItemSummary = {
-  habitKey: HabitBaselineKey;
+  habitKey: HabitKey;
   label: string;
   completedDaysInMonth: number;
   daysInMonth: number;
@@ -58,7 +61,7 @@ export type HabitMonthlySummary = {
 };
 
 export type HabitStreakSummary = {
-  habitKey: HabitBaselineKey;
+  habitKey: HabitKey;
   label: string;
   completedToday: boolean;
   currentStreak: number;
@@ -70,6 +73,7 @@ export type HabitStreakSummary = {
 
 export const HABIT_LOGS_STORAGE_KEY = "collective-wellness:habit-logs";
 const DATE_KEY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+const CUSTOM_HABIT_KEY_PATTERN = /^custom-[a-z0-9][a-z0-9-]{0,50}$/;
 const HABIT_KEY_SET = new Set<string>(HABIT_BASELINE_KEYS);
 
 export function isValidDateKey(value: unknown): value is string {
@@ -85,6 +89,14 @@ export function isValidDateKey(value: unknown): value is string {
 
 export function isValidHabitKey(value: unknown): value is HabitBaselineKey {
   return typeof value === "string" && HABIT_KEY_SET.has(value.trim().toLowerCase());
+}
+
+export function isValidCustomHabitKey(value: unknown): value is CustomHabitKey {
+  return typeof value === "string" && CUSTOM_HABIT_KEY_PATTERN.test(value.trim().toLowerCase());
+}
+
+export function isValidAnyHabitKey(value: unknown): value is HabitKey {
+  return isValidHabitKey(value) || isValidCustomHabitKey(value);
 }
 
 /**
@@ -213,7 +225,7 @@ export function calculateMonthlyHabitSummary(
   }).format(new Date(Date.UTC(year, month - 1, 15, 12, 0, 0)));
 
   const deduped = deduplicateHabitLogs(logs);
-  const perHabitDateSets = new Map<HabitBaselineKey, Set<string>>();
+  const perHabitDateSets = new Map<HabitKey, Set<string>>();
   for (const key of habitKeys) {
     perHabitDateSets.set(key, new Set<string>());
   }
@@ -269,8 +281,8 @@ function parseTimestampMs(value?: string | null): number {
 export function deduplicateHabitLogs(logs: readonly HabitCheckInRecord[]): HabitCheckInRecord[] {
   const byKey = new Map<string, HabitCheckInRecord>();
   for (const log of logs) {
-    if (!isValidHabitKey(log.habitKey) || !isValidDateKey(log.localDate)) continue;
-    const habitKey = log.habitKey.trim().toLowerCase() as HabitBaselineKey;
+    if (!isValidAnyHabitKey(log.habitKey) || !isValidDateKey(log.localDate)) continue;
+    const habitKey = log.habitKey.trim().toLowerCase() as HabitKey;
     const localDate = log.localDate.trim();
     const composite = `${habitKey}:${localDate}`;
     const existing = byKey.get(composite);
@@ -293,12 +305,13 @@ export function deduplicateHabitLogs(logs: readonly HabitCheckInRecord[]): Habit
 
 /**
  * Computes current streak, longest streak, and rolling 7-day history for a single habit
- * relative to `todayKey` (resolved in the user's timezone).
+ * (built-in baseline or user-created custom habit) relative to `todayKey`.
  */
 export function calculateHabitStreak(
-  habitKey: HabitBaselineKey,
+  habitKey: HabitKey,
   logs: readonly HabitCheckInRecord[],
   todayKey: string,
+  labelOverride?: string,
 ): HabitStreakSummary {
   const deduped = deduplicateHabitLogs(logs);
   const completedDatesSet = new Set<string>();
@@ -339,9 +352,13 @@ export function calculateHabitStreak(
     return { dateKey, completed: completedDatesSet.has(dateKey) };
   });
 
+  const resolvedLabel =
+    labelOverride ??
+    (isValidHabitKey(habitKey) ? HABIT_BASELINE_LABELS[habitKey] : habitKey);
+
   return {
     habitKey,
-    label: HABIT_BASELINE_LABELS[habitKey],
+    label: resolvedLabel,
     completedToday,
     currentStreak,
     longestStreak,
@@ -360,21 +377,80 @@ export function calculateAllHabitStreaks(
   return habitKeys.map((key) => calculateHabitStreak(key, deduped, todayKey));
 }
 
+export function calculateCustomHabitStreaks(
+  logs: readonly HabitCheckInRecord[],
+  customHabits: ReadonlyArray<{ key: string; label: string }>,
+  todayKey: string,
+): HabitStreakSummary[] {
+  const deduped = deduplicateHabitLogs(logs);
+  const results: HabitStreakSummary[] = [];
+  for (const item of customHabits) {
+    const normalizedKey = item.key.trim().toLowerCase();
+    if (!isValidCustomHabitKey(normalizedKey)) continue;
+    results.push(calculateHabitStreak(normalizedKey, deduped, todayKey, item.label));
+  }
+  return results;
+}
+
+export function calculateCustomMonthlyItems(
+  logs: readonly HabitCheckInRecord[],
+  customHabits: ReadonlyArray<{ key: string; label: string }>,
+  todayKey: string,
+): HabitMonthlyItemSummary[] {
+  const match = DATE_KEY_PATTERN.exec(todayKey);
+  if (!match) throw new Error(`Invalid date key: "${todayKey}"`);
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const monthKey = `${match[1]}-${match[2]}`;
+
+  const deduped = deduplicateHabitLogs(logs);
+  const dateSets = new Map<string, Set<string>>();
+  for (const item of customHabits) {
+    const normalizedKey = item.key.trim().toLowerCase();
+    if (isValidCustomHabitKey(normalizedKey)) {
+      dateSets.set(normalizedKey, new Set<string>());
+    }
+  }
+
+  for (const log of deduped) {
+    if (!log.completed || !log.localDate.startsWith(monthKey)) continue;
+    const targetSet = dateSets.get(log.habitKey);
+    if (targetSet) targetSet.add(log.localDate);
+  }
+
+  const results: HabitMonthlyItemSummary[] = [];
+  for (const item of customHabits) {
+    const normalizedKey = item.key.trim().toLowerCase();
+    if (!isValidCustomHabitKey(normalizedKey)) continue;
+    const completedDaysInMonth = dateSets.get(normalizedKey)?.size ?? 0;
+    const completionRate = daysInMonth > 0 ? Math.min(100, Math.round((completedDaysInMonth / daysInMonth) * 100)) : 0;
+    results.push({
+      habitKey: normalizedKey,
+      label: item.label,
+      completedDaysInMonth,
+      daysInMonth,
+      completionRate,
+    });
+  }
+  return results;
+}
+
 export function validateHabitCheckInInput(
   value: unknown,
   now: Date = new Date(),
 ): {
   ok: true;
-  data: { habitKey: HabitBaselineKey; localDate: string; completed: boolean; timezone: string };
+  data: { habitKey: HabitKey; localDate: string; completed: boolean; timezone: string };
 } | { ok: false; error: string } {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return { ok: false, error: "Invalid habit check-in payload." };
   }
   const raw = value as Record<string, unknown>;
-  if (!isValidHabitKey(raw.habitKey)) {
+  if (!isValidAnyHabitKey(raw.habitKey)) {
     return { ok: false, error: "Invalid habitKey." };
   }
-  const habitKey = (raw.habitKey as string).trim().toLowerCase() as HabitBaselineKey;
+  const habitKey = (raw.habitKey as string).trim().toLowerCase() as HabitKey;
 
   if (raw.timezone !== undefined && raw.timezone !== null && !isValidTimezone(raw.timezone)) {
     return { ok: false, error: "Invalid timezone." };

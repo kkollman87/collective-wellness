@@ -9,12 +9,15 @@ import {
 import { sql } from "../../../lib/db";
 import {
   calculateAllHabitStreaks,
+  calculateCustomHabitStreaks,
+  calculateCustomMonthlyItems,
   calculateMonthlyHabitSummary,
   deduplicateHabitLogs,
   getZonedDateKey,
+  isValidCustomHabitKey,
   validateHabitCheckInInput,
-  type HabitBaselineKey,
   type HabitCheckInRecord,
+  type HabitKey,
 } from "../../../lib/habits";
 import {
   isValidTimezone,
@@ -91,7 +94,7 @@ async function loadUserHabitLogs(userId: string): Promise<HabitCheckInRecord[]> 
 
   return deduplicateHabitLogs(
     rows.map((row) => ({
-      habitKey: row.habit_key as HabitBaselineKey,
+      habitKey: row.habit_key as HabitKey,
       localDate: row.local_date,
       completed: Boolean(row.completed),
       updatedAt: row.updated_at ?? null,
@@ -180,7 +183,9 @@ export async function GET(request: Request) {
       loadUserCustomHabits(userId),
     ]);
     const streaks = calculateAllHabitStreaks(logs, todayKey);
+    const customStreaks = calculateCustomHabitStreaks(logs, customHabits, todayKey);
     const monthlySummary = calculateMonthlyHabitSummary(logs, todayKey);
+    const customMonthlyItems = calculateCustomMonthlyItems(logs, customHabits, todayKey);
 
     return Response.json(
       {
@@ -189,7 +194,9 @@ export async function GET(request: Request) {
         logs,
         customHabits,
         streaks,
+        customStreaks,
         monthlySummary,
+        customMonthlyItems,
       },
       { headers: NO_STORE_HEADERS },
     );
@@ -204,8 +211,8 @@ async function createCustomHabit(userId: string, body: Record<string, unknown>) 
     return Response.json({ error: "Habit label is required." }, { status: 400, headers: NO_STORE_HEADERS });
   }
   const key =
-    typeof body.habitKey === "string" && body.habitKey.trim().startsWith("custom-")
-      ? body.habitKey.trim().slice(0, 56)
+    typeof body.habitKey === "string" && isValidCustomHabitKey(body.habitKey)
+      ? body.habitKey.trim().toLowerCase()
       : slugifyCustomHabitKey(rawLabel);
 
   const existing = await loadUserCustomHabits(userId);
@@ -288,14 +295,19 @@ async function saveHabitCheckIn(request: Request) {
 
     const savedRow = upsertedRows[0];
     const todayKey = getZonedDateKey(new Date(), timezone);
-    const logs = await loadUserHabitLogs(userId);
+    const [logs, customHabits] = await Promise.all([
+      loadUserHabitLogs(userId),
+      loadUserCustomHabits(userId),
+    ]);
     const streaks = calculateAllHabitStreaks(logs, todayKey);
+    const customStreaks = calculateCustomHabitStreaks(logs, customHabits, todayKey);
     const monthlySummary = calculateMonthlyHabitSummary(logs, todayKey);
+    const customMonthlyItems = calculateCustomMonthlyItems(logs, customHabits, todayKey);
 
     return Response.json(
       {
         record: {
-          habitKey: (savedRow?.habit_key ?? habitKey) as HabitBaselineKey,
+          habitKey: (savedRow?.habit_key ?? habitKey) as HabitKey,
           localDate: savedRow?.local_date ?? localDate,
           completed: savedRow ? Boolean(savedRow.completed) : completed,
           updatedAt: savedRow?.updated_at ?? null,
@@ -304,8 +316,11 @@ async function saveHabitCheckIn(request: Request) {
         timezone,
         todayKey,
         logs,
+        customHabits,
         streaks,
+        customStreaks,
         monthlySummary,
+        customMonthlyItems,
       },
       { headers: NO_STORE_HEADERS },
     );
@@ -341,22 +356,31 @@ export async function DELETE(request: Request) {
     if (!habitKey) {
       return Response.json({ error: "habitKey is required to remove a habit." }, { status: 400, headers: NO_STORE_HEADERS });
     }
+    const normalizedKey = habitKey.trim().toLowerCase();
+    if (!isValidCustomHabitKey(normalizedKey)) {
+      return Response.json(
+        { error: "Only custom habits (custom-*) can be deleted." },
+        { status: 400, headers: NO_STORE_HEADERS },
+      );
+    }
 
     await withHabitSchemaHeal(
-      () => sql`DELETE FROM user_custom_habits WHERE user_id = ${userId} AND habit_key = ${habitKey}`,
+      () => sql`DELETE FROM user_custom_habits WHERE user_id = ${userId} AND habit_key = ${normalizedKey}`,
     );
     await withHabitSchemaHeal(
-      () => sql`DELETE FROM habit_logs WHERE user_id = ${userId} AND habit_key = ${habitKey}`,
+      () => sql`DELETE FROM habit_logs WHERE user_id = ${userId} AND habit_key = ${normalizedKey}`,
     );
 
-    const remaining = (await loadUserCustomHabits(userId)).filter((item) => item.key !== habitKey);
+    const remaining = (await loadUserCustomHabits(userId)).filter((item) => item.key !== normalizedKey);
     await mirrorCustomHabitsToOnboardingProfile(userId, remaining);
+    const logs = await loadUserHabitLogs(userId);
 
     return Response.json(
       {
         ok: true,
-        removedKey: habitKey,
+        removedKey: normalizedKey,
         customHabits: remaining,
+        logs,
       },
       { headers: NO_STORE_HEADERS },
     );

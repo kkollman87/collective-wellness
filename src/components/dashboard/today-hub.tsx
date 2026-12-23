@@ -42,6 +42,7 @@ import {
   saveLocalHabitLogs,
   type HabitBaselineKey,
   type HabitCheckInRecord,
+  type HabitKey,
 } from "../../lib/habits";
 import {
   DEFAULT_DAILY_HABITS,
@@ -424,7 +425,7 @@ export default function TodayHub() {
   }
 
   const toggleTodayHabit = useCallback(
-    async (habitKey: HabitBaselineKey, completed: boolean) => {
+    async (habitKey: HabitKey, completed: boolean) => {
       const lockKey = `${habitKey}:${today.dateKey}`;
       if (pendingHabitsRef.current.has(lockKey)) return;
 

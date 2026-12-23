@@ -1169,6 +1169,30 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .custom-habit-row-actions { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .custom-habit-remove-btn { border: 1px solid #e2c5be; background: #fcf4f2; color: #7f2d24; border-radius: 999px; padding: 3px 9px; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
 .custom-habit-remove-btn:hover { background: #f6e1dc; border-color: var(--terracotta); }
+.custom-habit-remove-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+.custom-habits-title-group { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.custom-habits-counter { font-size: 11px; font-weight: 700; color: var(--green); background: #eaf3e8; padding: 2px 8px; border-radius: 999px; }
+.custom-habits-sync-link { font-size: 12px; font-weight: 600; color: var(--green); text-decoration: underline; text-underline-offset: 2px; }
+.custom-habits-sync-link:hover { color: var(--ink); }
+.custom-habit-validation-error { margin: 0; font-size: 12px; font-weight: 600; color: #8c2f27; background: #fdf3f1; border: 1px solid #e9c6be; border-radius: 10px; padding: 7px 10px; }
+.custom-habit-suggestions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.custom-habit-suggestions-label { font-size: 11px; font-weight: 700; color: #6b5f6d; text-transform: uppercase; letter-spacing: 0.04em; }
+.custom-habit-suggestion-chip { border: 1px dashed #c8d6c5; background: #f6faf5; color: var(--green); border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease; }
+.custom-habit-suggestion-chip:hover { background: #eaf3e8; border-color: var(--green); }
+.custom-habit-suggestion-chip:disabled { opacity: 0.6; cursor: not-allowed; }
+.custom-habit-undo-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border-radius: 12px; background: #f7f1e6; border: 1px solid #dfd2be; font-size: 13px; color: var(--ink); }
+.custom-habit-undo-btn { border: 1px solid var(--green); background: #ffffff; color: var(--green); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.custom-habit-undo-btn:hover { background: #eaf3e8; }
+.custom-habit-month-meta { font-size: 11px; color: #685c6b; font-weight: 600; }
+.streak-pill.compact { font-size: 11px; padding: 2px 8px; }
+.habit-week-grid-row.is-custom-row { background: #fdfbf6; }
+.habit-grid-custom-title-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
+.habit-grid-delete-btn { border: 1px solid #e2c5be; background: #fcf4f2; color: #7f2d24; border-radius: 999px; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; font: inherit; font-size: 13px; font-weight: 700; line-height: 1; cursor: pointer; flex-shrink: 0; }
+.habit-grid-delete-btn:hover { background: #f6e1dc; border-color: var(--terracotta); }
+@media (max-width: 640px) {
+  .custom-habit-row { flex-direction: column; align-items: flex-start; }
+  .custom-habit-row-actions { width: 100%; justify-content: flex-start; }
+}
 
 /* CW-1120 Gamification Showcase — Band Rosters, 8-Bit Pixel & Vector Emblems, 3D Metallic Trophies & Unlock Popups */
 .gamification-showcase-section { display: flex; flex-direction: column; gap: 18px; margin: 22px 0; min-width: 0; }
