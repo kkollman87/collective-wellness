@@ -17,18 +17,30 @@ import {
 import {
   BadgeUnlockPopup,
   BandMemberEmblem,
+  GamificationMap,
   MetallicStatueTrophy,
   type UnlockPopupPayload,
 } from "../gamification";
+
+type GamificationViewTab = "showcase" | "map";
 
 export default function GamificationShowcase() {
   const { user, ready } = useAuth();
   const userScope = user?.id ?? user?.email ?? null;
 
   const [state, setState] = useState<GamificationProgressState>(() => normalizeGamificationState());
+  const [activeView, setActiveView] = useState<GamificationViewTab>("showcase");
   const [busyBadgeId, setBusyBadgeId] = useState<BandMemberBadgeId | null>(null);
   const [activePopup, setActivePopup] = useState<UnlockPopupPayload | null>(null);
   const [syncNote, setSyncNote] = useState<string>("");
+
+  // Support direct deep-links like /profile?tab=map or /profile#gamification-map
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("tab") === "map" || window.location.hash === "#gamification-map") {
+      queueMicrotask(() => setActiveView("map"));
+    }
+  }, []);
 
   // Hydrate gamification progress from Neon Postgres (/api/gamification) with localStorage fallback
   useEffect(() => {
@@ -219,7 +231,31 @@ export default function GamificationShowcase() {
           </div>
         </div>
 
-        {/* 8-Bit Pixel Art vs Vector Headshot Style Toggle */}
+        {/* Dedicated CW-1120 View Switcher: Badge Showcase | Gamification Map */}
+        <div className="gamification-view-tabs" role="tablist" aria-label="Gamification views">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeView === "showcase"}
+            className={activeView === "showcase" ? "gamification-view-tab active" : "gamification-view-tab"}
+            data-testid="gamification-tab-showcase"
+            onClick={() => setActiveView("showcase")}
+          >
+            Badge Showcase ({unlockedBadgeIds.length}/12)
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeView === "map"}
+            className={activeView === "map" ? "gamification-view-tab active" : "gamification-view-tab"}
+            data-testid="gamification-tab-map"
+            onClick={() => setActiveView("map")}
+          >
+            Gamification Map · Acts I &amp; II
+          </button>
+        </div>
+
+        {/* 16-Bit Pixel Art vs Vector Headshot Style Toggle */}
         <div className="gamification-controls-row">
           <div className="gamification-art-toggle" role="group" aria-label="Emblem artwork mode">
             <button
@@ -229,7 +265,7 @@ export default function GamificationShowcase() {
               data-testid="gamification-art-toggle-pixel"
               onClick={() => void handleSetArtStyle("pixel")}
             >
-              8-Bit Pixel Art
+              16-Bit Pixel Art
             </button>
             <button
               type="button"
@@ -249,84 +285,97 @@ export default function GamificationShowcase() {
         </div>
       </div>
 
-      {/* Band Rosters & 3D Metallic Statue Trophy Showcase */}
-      {BAND_ROSTERS.map((roster) => {
-        const unlockedInBand = roster.members.filter((m) => unlockedBadgeIds.includes(m.id)).length;
-        const trophyUnlocked = unlockedTrophyIds.includes(roster.trophyId);
+      {activeView === "map" ? (
+        <GamificationMap
+          state={state}
+          artStyle={preferredArtStyle}
+          busyBadgeId={busyBadgeId}
+          onUnlockBadge={(badgeId) => void handleUnlockBadge(badgeId)}
+        />
+      ) : (
+        /* Band Rosters & 3D Metallic Statue Trophy Showcase */
+        BAND_ROSTERS.map((roster) => {
+          const unlockedInBand = roster.members.filter((m) => unlockedBadgeIds.includes(m.id)).length;
+          const trophyUnlocked = unlockedTrophyIds.includes(roster.trophyId);
 
-        return (
-          <div
-            key={roster.id}
-            className="gamification-band-panel sh-card"
-            data-testid={`band-roster-${roster.id}`}
-          >
-            <div className="gamification-band-head">
-              <div>
-                <p className="eyebrow">BAND ROSTER · {unlockedInBand} / {roster.members.length} COLLECTED</p>
-                <h3>{roster.name}</h3>
-                <p className="group-hint">{roster.subtitle}</p>
+          return (
+            <div
+              key={roster.id}
+              className="gamification-band-panel sh-card"
+              data-testid={`band-roster-${roster.id}`}
+            >
+              <div className="gamification-band-head">
+                <div>
+                  <p className="eyebrow">
+                    ACT {roster.actNumber === 1 ? "I" : "II"} · BAND ROSTER · {unlockedInBand} / {roster.members.length} COLLECTED
+                  </p>
+                  <h3>{roster.name}</h3>
+                  <p className="group-hint">
+                    {roster.subtitle} · Finale Venue: <strong>{roster.venue.name}</strong>
+                  </p>
+                </div>
+                <span
+                  className={trophyUnlocked ? "sh-status-badge tone-green" : "sh-status-badge tone-honey"}
+                >
+                  {trophyUnlocked ? "Roster Complete ★" : `${roster.members.length - unlockedInBand} remaining`}
+                </span>
               </div>
-              <span
-                className={trophyUnlocked ? "sh-status-badge tone-green" : "sh-status-badge tone-honey"}
-              >
-                {trophyUnlocked ? "Roster Complete ★" : `${roster.members.length - unlockedInBand} remaining`}
-              </span>
-            </div>
 
-            <div className="gamification-roster-grid" data-testid={`band-grid-${roster.id}`}>
-              {roster.members.map((member) => {
-                const isUnlocked = unlockedBadgeIds.includes(member.id);
-                const isBusy = busyBadgeId === member.id;
-                return (
-                  <div
-                    key={member.id}
-                    className={`gamification-badge-card${isUnlocked ? " is-unlocked" : " is-locked"}`}
-                    data-testid={`badge-card-${member.id}`}
-                    data-unlocked={isUnlocked ? "true" : "false"}
-                  >
-                    <BandMemberEmblem
-                      memberId={member.id}
-                      name={member.name}
-                      artStyle={preferredArtStyle}
-                      unlocked={isUnlocked}
-                      accentHex={member.accentHex}
-                      bgHex={member.bgHex}
-                    />
-                    <div className="gamification-badge-body">
-                      <span className="module-tag">{member.wellnessPillar.toUpperCase()}</span>
-                      <h4>{member.name}</h4>
-                      <small className="gamification-badge-role">{member.instrumentRole}</small>
-                      <p className="gamification-badge-criteria">{member.unlockCriteria}</p>
+              <div className="gamification-roster-grid" data-testid={`band-grid-${roster.id}`}>
+                {roster.members.map((member) => {
+                  const isUnlocked = unlockedBadgeIds.includes(member.id);
+                  const isBusy = busyBadgeId === member.id;
+                  return (
+                    <div
+                      key={member.id}
+                      className={`gamification-badge-card${isUnlocked ? " is-unlocked" : " is-locked"}`}
+                      data-testid={`badge-card-${member.id}`}
+                      data-unlocked={isUnlocked ? "true" : "false"}
+                    >
+                      <BandMemberEmblem
+                        memberId={member.id}
+                        name={member.name}
+                        artStyle={preferredArtStyle}
+                        unlocked={isUnlocked}
+                        accentHex={member.accentHex}
+                        bgHex={member.bgHex}
+                      />
+                      <div className="gamification-badge-body">
+                        <span className="module-tag">{member.wellnessPillar.toUpperCase()}</span>
+                        <h4>{member.name}</h4>
+                        <small className="gamification-badge-role">{member.instrumentRole}</small>
+                        <p className="gamification-badge-criteria">{member.unlockCriteria}</p>
+                      </div>
+                      <div className="gamification-badge-footer">
+                        <span className="gamification-xp-chip">+{member.xpReward} XP</span>
+                        {isUnlocked ? (
+                          <span className="gamification-unlocked-pill">Unlocked ✓</span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="secondary-button compact-log-btn"
+                            data-testid={`unlock-badge-${member.id}`}
+                            disabled={Boolean(busyBadgeId)}
+                            onClick={() => void handleUnlockBadge(member.id)}
+                          >
+                            {isBusy ? "Unlocking..." : "Claim badge ★"}
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <div className="gamification-badge-footer">
-                      <span className="gamification-xp-chip">+{member.xpReward} XP</span>
-                      {isUnlocked ? (
-                        <span className="gamification-unlocked-pill">Unlocked ✓</span>
-                      ) : (
-                        <button
-                          type="button"
-                          className="secondary-button compact-log-btn"
-                          data-testid={`unlock-badge-${member.id}`}
-                          disabled={Boolean(busyBadgeId)}
-                          onClick={() => void handleUnlockBadge(member.id)}
-                        >
-                          {isBusy ? "Unlocking..." : "Claim badge ★"}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
 
-            <MetallicStatueTrophy
-              roster={roster}
-              unlockedCount={unlockedInBand}
-              unlocked={trophyUnlocked}
-            />
-          </div>
-        );
-      })}
+              <MetallicStatueTrophy
+                roster={roster}
+                unlockedCount={unlockedInBand}
+                unlocked={trophyUnlocked}
+              />
+            </div>
+          );
+        })
+      )}
 
       <BadgeUnlockPopup unlock={activePopup} onClose={() => setActivePopup(null)} />
     </section>

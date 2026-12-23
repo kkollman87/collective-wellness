@@ -1244,19 +1244,63 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .gamification-xp-chip { font-size: 11.5px; font-weight: 700; color: var(--ink); padding: 2px 8px; border-radius: 999px; background: #f3ecde; }
 .gamification-unlocked-pill { font-size: 11.5px; font-weight: 700; color: var(--green); }
 
-/* 3D Metallic Statue Trophy Pedestal */
-.metallic-trophy-card { display: grid; grid-template-columns: 126px minmax(0, 1fr); gap: 16px; align-items: center; padding: 14px 16px; border-radius: 16px; border: 1px solid #dfd5c2; background: linear-gradient(135deg, #faf6ec 0%, #f1eadb 100%); perspective: 700px; min-width: 0; }
-.metallic-trophy-card.finish-gold.is-unlocked { border-color: #d4a63a; background: linear-gradient(135deg, #fffcf0 0%, #f8ecc7 55%, #f3df9e 100%); box-shadow: 0 8px 24px rgba(176, 124, 28, 0.18); }
-.metallic-trophy-card.finish-chrome.is-unlocked { border-color: #93a3b8; background: linear-gradient(135deg, #ffffff 0%, #e9eff6 55%, #dbe4f0 100%); box-shadow: 0 8px 24px rgba(82, 95, 114, 0.18); }
-.metallic-trophy-stage { display: flex; align-items: center; justify-content: center; perspective: 650px; }
+/* 3D Metallic 6-Member Full-Band Statue Trophy & 2.5D HD 16-Bit Venue Backdrop */
+.metallic-trophy-card { position: relative; overflow: hidden; border-radius: 18px; border: 2px solid #dfd5c2; background: #1e1828; perspective: 800px; min-width: 0; }
+.metallic-trophy-card.finish-gold.is-unlocked { border-color: #d4a63a; box-shadow: 0 12px 28px rgba(176, 124, 28, 0.24); }
+.metallic-trophy-card.finish-chrome.is-unlocked { border-color: #7ce8f5; box-shadow: 0 12px 28px rgba(56, 114, 152, 0.28); }
+.venue-backdrop-25d.variant-backdrop { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.venue-backdrop-25d.variant-map-finale { position: relative; width: 100%; height: 180px; border-radius: 14px; overflow: hidden; }
+.venue-backdrop-svg { width: 100%; height: 100%; display: block; object-fit: cover; }
+.metallic-trophy-overlay { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(210px, 268px) minmax(0, 1fr); gap: 16px; align-items: center; padding: 16px; background: linear-gradient(90deg, rgba(22, 16, 30, 0.16) 0%, rgba(22, 16, 30, 0.56) 46%, rgba(251, 244, 232, 0.92) 100%); }
+.metallic-trophy-card.is-compact .metallic-trophy-overlay { grid-template-columns: 1fr; text-align: center; background: linear-gradient(180deg, rgba(22, 16, 30, 0.18) 0%, rgba(22, 16, 30, 0.5) 52%, rgba(251, 244, 232, 0.96) 100%); }
+.metallic-trophy-stage { display: flex; align-items: center; justify-content: center; perspective: 720px; min-width: 0; }
+.metallic-trophy-stage svg { max-width: 100%; height: auto; filter: drop-shadow(0 8px 16px rgba(14, 10, 22, 0.55)); }
 .metallic-trophy-3d { transform-style: preserve-3d; transition: transform 0.5s ease; }
 .metallic-trophy-card.is-unlocked .metallic-trophy-3d { animation: cw-trophy-float 4.2s ease-in-out infinite; }
-.metallic-trophy-card.is-spinning .metallic-trophy-3d { animation: cw-trophy-spin3d 2.8s linear infinite; }
-.metallic-trophy-info { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.metallic-trophy-card.is-spinning .metallic-trophy-3d { animation: cw-trophy-spin3d 3.2s linear infinite; }
+.metallic-trophy-info { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px 14px; border-radius: 14px; background: rgba(255, 252, 246, 0.92); backdrop-filter: blur(4px); border: 1px solid rgba(223, 213, 194, 0.9); }
 .metallic-trophy-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .metallic-trophy-info h4 { margin: 0; font-size: 16px; color: var(--ink); }
 .metallic-trophy-info p { margin: 0; font-size: 12px; color: #4c4347; line-height: 1.45; }
+.metallic-trophy-venue-line { color: var(--ink) !important; font-size: 12.5px !important; }
 .metallic-trophy-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+
+/* CW-1120 Dedicated Gamification Map Tab — Two-Act Sequential Tour Maps */
+.gamification-view-tabs { display: inline-flex; gap: 6px; padding: 4px; border-radius: 14px; background: #f1e9da; border: 1px solid #dfd4bf; flex-wrap: wrap; width: fit-content; max-width: 100%; }
+.gamification-view-tab { border: 0; background: transparent; color: #594f56; font: inherit; font-size: 12.5px; font-weight: 700; padding: 7px 14px; border-radius: 10px; cursor: pointer; transition: background 0.15s ease, color 0.15s ease; }
+.gamification-view-tab.active { background: var(--green); color: #fff; box-shadow: 0 2px 8px rgba(48, 38, 51, 0.16); }
+.gamification-map-view { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.gamification-map-header { padding: 18px 20px; border-radius: 18px; display: flex; flex-direction: column; gap: 14px; }
+.gamification-map-header-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.gamification-map-header-top h3 { margin: 2px 0 4px; color: var(--ink); }
+.gamification-act-filter { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.gamification-act-stepper { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.gamification-act-pill { flex: 1 1 220px; min-width: 0; padding: 10px 12px; border-radius: 13px; border: 1px solid #e2d8c5; background: #fbf8f1; display: flex; flex-direction: column; gap: 2px; }
+.gamification-act-pill.is-active { border-color: var(--green); background: #f2f8f1; }
+.gamification-act-pill.is-complete { border-color: #d4a63a; background: #fff9e8; }
+.gamification-act-tag { font-size: 10px; font-weight: 800; letter-spacing: 0.08em; color: var(--green); }
+.gamification-act-pill strong { font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
+.gamification-act-pill small { font-size: 11px; color: var(--muted); }
+.gamification-act-arrow { font-size: 18px; font-weight: 800; color: var(--green); }
+.gamification-act-block { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.gamification-map-act-card { padding: 18px 20px; border-radius: 18px; border: 1px solid #e2d8c5; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.gamification-map-act-card.act-1 { background: linear-gradient(180deg, #fffdf8 0%, #f9efe4 100%); border-color: #dfbf9f; }
+.gamification-map-act-card.act-2 { background: linear-gradient(180deg, #faf8ff 0%, #f1eaf9 100%); border-color: #c8b8e0; }
+.gamification-map-act-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.gamification-map-act-head h4 { margin: 2px 0 4px; font-size: 18px; color: var(--ink); }
+.gamification-map-trail { list-style: none; margin: 0; padding: 12px; border-radius: 16px; background: rgba(255, 255, 255, 0.72); border: 1px dashed #d6c8b2; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.gamification-map-node { position: relative; padding: 12px 10px; border-radius: 14px; border: 1px solid #e3dac8; background: #fff; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; min-width: 0; }
+.gamification-map-node.is-collected { border-color: #b7d1b4; background: linear-gradient(180deg, #ffffff 0%, #f3f9f2 100%); }
+.gamification-map-stop-num { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--terracotta); background: #faeee9; padding: 2px 7px; border-radius: 999px; }
+.gamification-map-node.is-collected .gamification-map-stop-num { color: var(--green); background: #eaf3e8; }
+.gamification-map-node-name { font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
+.gamification-map-node-pillar { font-size: 11px; color: var(--muted); }
+.gamification-map-finale { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.gamification-map-finale-banner h5 { margin: 2px 0 4px; font-size: 16px; color: var(--ink); }
+.gamification-map-locked-venue { display: flex; flex-direction: column; gap: 10px; }
+.gamification-map-locked-caption { padding: 11px 14px; border-radius: 12px; background: rgba(255, 255, 255, 0.88); border: 1px solid #dfd4c0; display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--ink); }
+.gamification-map-locked-caption small { color: var(--muted); font-size: 11.5px; }
+.gamification-map-act-bridge { text-align: center; padding: 9px 14px; border-radius: 999px; background: linear-gradient(90deg, #f9ece4 0%, #f1f6ef 50%, #f0e8f9 100%); border: 1px solid #dfd3c2; font-size: 12px; font-weight: 700; color: var(--ink); }
 
 /* Animated Unlock Popup */
 .gamification-popup-backdrop { position: fixed; inset: 0; z-index: 95; background: rgba(34, 27, 38, 0.62); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; padding: 16px; animation: cw-fade-in 0.2s ease-out; }
@@ -1297,12 +1341,13 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .gamification-popup-sparkles { animation: none; }
 }
 @media (max-width: 900px) {
-  .gamification-roster-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gamification-roster-grid, .gamification-map-trail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .gamification-level-ladder { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metallic-trophy-overlay { grid-template-columns: 1fr; text-align: center; background: linear-gradient(180deg, rgba(22, 16, 30, 0.18) 0%, rgba(22, 16, 30, 0.52) 52%, rgba(251, 244, 232, 0.96) 100%); }
 }
 @media (max-width: 600px) {
-  .gamification-hero-card, .gamification-band-panel { padding: 14px; }
-  .gamification-roster-grid { grid-template-columns: 1fr; }
-  .metallic-trophy-card { grid-template-columns: 1fr; text-align: center; }
+  .gamification-hero-card, .gamification-band-panel, .gamification-map-header, .gamification-map-act-card { padding: 14px; }
+  .gamification-roster-grid, .gamification-map-trail { grid-template-columns: 1fr; }
   .metallic-trophy-head, .metallic-trophy-footer { justify-content: center; }
+  .gamification-act-arrow { display: none; }
 }

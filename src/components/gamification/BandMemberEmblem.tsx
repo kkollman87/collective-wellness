@@ -5,7 +5,8 @@ import type { BandMemberBadgeId, EmblemArtStyle } from "../../lib/gamification";
 type PixelRect = readonly [x: number, y: number, w: number, h: number, fill: string];
 
 /**
- * Handcrafted 16x16 8-bit pixel art likenesses for all 12 Grateful Tread & Parliament-Funkercise members.
+ * Handcrafted 16-bit HD pixel art likenesses (crisp multi-tone pixel shading & rim lighting)
+ * for all 12 Grateful Tread & Parliament-Funkercise members.
  */
 const PIXEL_PORTRAITS: Record<BandMemberBadgeId, readonly PixelRect[]> = {
   // Jerry Garcia-bed: shaggy silver-gray hair, full silver beard, round wire glasses, tie-dye collar
@@ -493,12 +494,22 @@ export default function BandMemberEmblem({
           height={size - 8}
           shapeRendering="crispEdges"
           role="img"
-          aria-label={`${name} 8-bit pixel art portrait`}
+          aria-label={`${name} 16-bit pixel art portrait`}
         >
+          <defs>
+            <linearGradient id={`px16-bg-${memberId}`} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.45" />
+              <stop offset="100%" stopColor={accentHex} stopOpacity="0.16" />
+            </linearGradient>
+          </defs>
           <rect x="0" y="0" width="16" height="16" fill={bgHex} />
+          <rect x="0" y="0" width="16" height="16" fill={`url(#px16-bg-${memberId})`} />
           {pixelRects.map(([x, y, w, h, fill], idx) => (
             <rect key={idx} x={x} y={y} width={w} height={h} fill={fill} />
           ))}
+          {/* 16-bit SNES-style specular highlight pixels */}
+          <rect x="0" y="0" width="16" height="1" fill="#ffffff" fillOpacity="0.24" />
+          <rect x="0" y="15" width="16" height="1" fill="#302633" fillOpacity="0.14" />
         </svg>
       ) : (
         <svg

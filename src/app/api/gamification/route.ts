@@ -10,6 +10,7 @@ import {
   applyBadgeUnlock,
   applyBonusXp,
   BAND_ROSTERS,
+  computeGamificationActs,
   isValidArtStyle,
   isValidBadgeId,
   normalizeGamificationState,
@@ -119,10 +120,12 @@ export async function GET() {
     }
 
     const progress = await loadProgress(userId);
+    const acts = computeGamificationActs(progress);
     return Response.json(
       {
         progress,
         rosters: BAND_ROSTERS,
+        acts,
         levels: XP_LEVELS,
       },
       { headers: NO_STORE_HEADERS },

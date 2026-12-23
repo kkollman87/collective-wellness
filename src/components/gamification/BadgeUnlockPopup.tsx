@@ -53,7 +53,7 @@ export default function BadgeUnlockPopup({ unlock, onClose }: BadgeUnlockPopupPr
 
         <p className="eyebrow">
           {primaryTrophyRoster
-            ? "BAND ROSTER COMPLETE · 3D METALLIC STATUE UNLOCKED"
+            ? `ACT ${primaryTrophyRoster.actNumber === 1 ? "I" : "II"} COMPLETE · ${primaryTrophyRoster.venue.name.toUpperCase()}`
             : "BAND MEMBER BADGE UNLOCKED"}
         </p>
 
@@ -78,7 +78,7 @@ export default function BadgeUnlockPopup({ unlock, onClose }: BadgeUnlockPopupPr
                   bgHex={primaryBadge.bgHex}
                   size={84}
                 />
-                <small>8-Bit Pixel</small>
+                <small>16-Bit Pixel</small>
               </div>
               <div className="gamification-popup-emblem-col">
                 <BandMemberEmblem
@@ -101,6 +101,7 @@ export default function BadgeUnlockPopup({ unlock, onClose }: BadgeUnlockPopupPr
                 roster={primaryTrophyRoster}
                 unlockedCount={primaryTrophyRoster.members.length}
                 unlocked
+                compact
               />
             </div>
           )}

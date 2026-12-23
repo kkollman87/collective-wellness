@@ -16,6 +16,19 @@ export type BandMemberBadgeId =
   | "flex-wesley";
 
 export type BandTrophyId = "grateful-tread-statue" | "parliament-funkercise-statue";
+export type BandVenueId = "rep-rocks-amphitheatre" | "houston-summit-mothership-gymnection";
+
+export type BandVenueDef = {
+  id: BandVenueId;
+  actNumber: 1 | 2;
+  name: string;
+  alternatePunName: string;
+  locationTag: string;
+  styleLabel: string;
+  marqueeText: string;
+  description: string;
+  accentHex: string;
+};
 
 export type XpLevelSpec = {
   level: 1 | 2 | 3 | 4 | 5;
@@ -51,13 +64,18 @@ export type BandMemberBadgeDef = {
 
 export type BandRosterDef = {
   id: BandId;
+  actNumber: 1 | 2;
+  actTitle: string;
+  actSubtitle: string;
   name: string;
   subtitle: string;
+  venue: BandVenueDef;
   trophyId: BandTrophyId;
   trophyName: string;
   trophyFinish: "gold" | "chrome";
   trophyBonusXp: number;
   trophySubtitle: string;
+  stageEquipmentSummary: string;
   accentHex: string;
   members: readonly BandMemberBadgeDef[];
 };
@@ -215,29 +233,67 @@ export const PARLIAMENT_FUNKERCISE_MEMBERS: readonly BandMemberBadgeDef[] = [
 export const BAND_ROSTERS: readonly BandRosterDef[] = [
   {
     id: "grateful-tread",
+    actNumber: 1,
+    actTitle: "Act I · The Grateful Tread Trail",
+    actSubtitle: "Collect all 6 Grateful Tread legends along the twilight wellness trail to headline Rep Rocks Amphitheatre",
     name: "Grateful Tread",
     subtitle: "Six-piece endurance, recovery & mindful groove roster",
+    venue: {
+      id: "rep-rocks-amphitheatre",
+      actNumber: 1,
+      name: "Rep Rocks Amphitheatre",
+      alternatePunName: "Barton Haul at Core-nell",
+      locationTag: "Morrison, CO · Red Sandstone Wellness Arena",
+      styleLabel: "2.5D HD 16-Bit Venue",
+      marqueeText: "REP ROCKS AMPHITHEATRE",
+      description:
+        "Twin sculpted red-sandstone monoliths, terraced amphitheatre risers, twilight pine silhouettes, and golden spotlights welcoming the full Grateful Tread ensemble.",
+      accentHex: "#e5b94c",
+    },
     trophyId: "grateful-tread-statue",
     trophyName: "Golden Stealie Stride Statue",
     trophyFinish: "gold",
     trophyBonusXp: 500,
-    trophySubtitle: "3D Burnished Gold Metallic Trophy · Collect all 6 Grateful Tread badges",
+    trophySubtitle:
+      "3D Burnished Gold 6-Member Full-Band Statue at Rep Rocks Amphitheatre · Collect all 6 Grateful Tread badges",
+    stageEquipmentSummary: "Lead & rhythm guitars, 4-string bass, twin dual drum kits, percussion rig & Hammond keyboard stack",
     accentHex: "#a9473d",
     members: GRATEFUL_TREAD_MEMBERS,
   },
   {
     id: "parliament-funkercise",
+    actNumber: 2,
+    actTitle: "Act II · The Mothership Funk Odyssey",
+    actSubtitle: "Collect all 6 Parliament-Funkercise legends across the cosmic groove circuit to land at The Houston Summit: Mothership Gym-nection",
     name: "Parliament-Funkercise",
     subtitle: "Six-piece hydration, strength, nutrition & funk cardio roster",
+    venue: {
+      id: "houston-summit-mothership-gymnection",
+      actNumber: 2,
+      name: "The Houston Summit: Mothership Gym-nection",
+      alternatePunName: "Apollo Flex-ater",
+      locationTag: "Houston, TX · Cosmic Chrome Funk Arena",
+      styleLabel: "2.5D HD 16-Bit Venue",
+      marqueeText: "MOTHERSHIP GYM-NECTION",
+      description:
+        "Neon-tiered arena seating, holographic isometric stage grid, sweeping laser beams, and the descending chrome Mothership saucer honoring the complete Parliament-Funkercise lineup.",
+      accentHex: "#7ce8f5",
+    },
     trophyId: "parliament-funkercise-statue",
     trophyName: "Chrome Mothership Statue",
     trophyFinish: "chrome",
     trophyBonusXp: 500,
-    trophySubtitle: "3D Polished Chrome Metallic Trophy · Collect all 6 Parliament-Funkercise badges",
+    trophySubtitle:
+      "3D Polished Chrome 6-Member Full-Band Statue at The Houston Summit: Mothership Gym-nection · Collect all 6 Parliament-Funkercise badges",
+    stageEquipmentSummary: "Ringmaster chrome mic, Star Bass, dual analog synth stack, lead funk guitar, alto saxophone & brass trombone",
     accentHex: "#7b3fa0",
     members: PARLIAMENT_FUNKERCISE_MEMBERS,
   },
 ] as const;
+
+export const VENUE_BY_ID: ReadonlyMap<BandVenueId, BandVenueDef> = new Map(
+  BAND_ROSTERS.map((r) => [r.venue.id, r.venue]),
+);
 
 export const ALL_BAND_BADGES: readonly BandMemberBadgeDef[] = [
   ...GRATEFUL_TREAD_MEMBERS,
@@ -468,6 +524,52 @@ export function applyBonusXp(
     currentLevel: nextState.levelProgress.level,
     leveledUp: nextState.levelProgress.level > prevLevel,
   };
+}
+
+export type GamificationActSummary = {
+  actNumber: 1 | 2;
+  bandId: BandId;
+  actTitle: string;
+  venue: BandVenueDef;
+  collectedCount: number;
+  totalCount: number;
+  progressPct: number;
+  venueReached: boolean;
+  isActiveAct: boolean;
+};
+
+export function computeGamificationActs(state: GamificationProgressState): GamificationActSummary[] {
+  const act1Roster = BAND_ROSTERS[0];
+  const act2Roster = BAND_ROSTERS[1];
+  const act1Collected = act1Roster.members.filter((m) => state.unlockedBadgeIds.includes(m.id)).length;
+  const act2Collected = act2Roster.members.filter((m) => state.unlockedBadgeIds.includes(m.id)).length;
+  const act1Complete = act1Collected === act1Roster.members.length;
+  const act2Complete = act2Collected === act2Roster.members.length;
+
+  return [
+    {
+      actNumber: 1,
+      bandId: act1Roster.id,
+      actTitle: act1Roster.actTitle,
+      venue: act1Roster.venue,
+      collectedCount: act1Collected,
+      totalCount: act1Roster.members.length,
+      progressPct: Math.round((act1Collected / act1Roster.members.length) * 100),
+      venueReached: act1Complete,
+      isActiveAct: !act1Complete,
+    },
+    {
+      actNumber: 2,
+      bandId: act2Roster.id,
+      actTitle: act2Roster.actTitle,
+      venue: act2Roster.venue,
+      collectedCount: act2Collected,
+      totalCount: act2Roster.members.length,
+      progressPct: Math.round((act2Collected / act2Roster.members.length) * 100),
+      venueReached: act2Complete,
+      isActiveAct: act1Complete && !act2Complete,
+    },
+  ];
 }
 
 export const GAMIFICATION_STORAGE_KEY = "collective-wellness:gamification:v1";

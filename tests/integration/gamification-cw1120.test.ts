@@ -326,6 +326,27 @@ describe("CW-1120 Gamification Integration — Neon Postgres XP Thresholds, Band
       "parliament-funkercise-statue",
     ]);
 
+    // Verify GET /api/gamification returns Act I (Rep Rocks Amphitheatre) & Act II (Mothership Gym-nection) completion
+    const completedGetRes = await getGamification();
+    expect(completedGetRes.status).toBe(200);
+    const completedPayload = (await completedGetRes.json()) as {
+      acts: Array<{ actNumber: number; venueReached: boolean; venue: { id: string; name: string } }>;
+    };
+    expect(completedPayload.acts).toHaveLength(2);
+    expect(completedPayload.acts[0]).toMatchObject({
+      actNumber: 1,
+      venueReached: true,
+      venue: { id: "rep-rocks-amphitheatre", name: "Rep Rocks Amphitheatre" },
+    });
+    expect(completedPayload.acts[1]).toMatchObject({
+      actNumber: 2,
+      venueReached: true,
+      venue: {
+        id: "houston-summit-mothership-gymnection",
+        name: "The Houston Summit: Mothership Gym-nection",
+      },
+    });
+
     // Switch to User B -> strict per-user isolation in Neon PostgreSQL
     neon.sessionUserId = userB;
     const userBRes = await getGamification();

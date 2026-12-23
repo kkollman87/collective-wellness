@@ -1,6 +1,10 @@
 export { default as BandMemberEmblem } from "./BandMemberEmblem";
 export { default as MetallicStatueTrophy } from "./MetallicStatueTrophy";
 export { default as BadgeUnlockPopup } from "./BadgeUnlockPopup";
+export { default as VenueBackdrop25D } from "./VenueBackdrop25D";
+export { default as GamificationMap } from "./GamificationMap";
 export type { BandMemberEmblemProps } from "./BandMemberEmblem";
 export type { MetallicStatueTrophyProps } from "./MetallicStatueTrophy";
 export type { BadgeUnlockPopupProps, UnlockPopupPayload } from "./BadgeUnlockPopup";
+export type { VenueBackdrop25DProps } from "./VenueBackdrop25D";
+export type { GamificationMapProps } from "./GamificationMap";

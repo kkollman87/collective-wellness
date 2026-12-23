@@ -173,6 +173,9 @@ export default function TopMenu() {
                   <Link href="/profile" onClick={() => setAccountOpen(false)}>
                     User profile &amp; avatar
                   </Link>
+                  <Link href="/profile?tab=map" onClick={() => setAccountOpen(false)}>
+                    Gamification Map (Acts I &amp; II)
+                  </Link>
                   <button
                     type="button"
                     onClick={() => {

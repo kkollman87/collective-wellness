@@ -251,3 +251,125 @@ test("CW-1120 Parliament-Funkercise full roster completion unlocks Chrome Mother
   await expect(page.getByTestId("trophy-card-grateful-tread-statue")).toHaveAttribute("data-unlocked", "true");
   await expect(page.getByTestId("trophy-card-parliament-funkercise-statue")).toHaveAttribute("data-unlocked", "true");
 });
+
+test("CW-1120 Dedicated Gamification Map tab renders Act I (Rep Rocks Amphitheatre) and Act II (The Houston Summit: Mothership Gym-nection) 2.5D HD 16-bit venues with 6-member full-band 3D metallic statues", async ({
+  page,
+}) => {
+  let serverState = normalizeGamificationState();
+
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({ json: { user: { id: "cw1120-map-user", email: "map@example.test", displayName: "Trail Blazer" } } }),
+  );
+  await page.route("**/api/profile", (route) =>
+    route.fulfill({
+      json: {
+        profile: { displayName: "Trail Blazer", bio: "", avatar: { kind: "preset", presetId: "wolf-sage" } },
+      },
+    }),
+  );
+  await page.route("**/api/settings", (route) =>
+    route.fulfill({
+      json: {
+        notificationMethod: "in-app",
+        cycleStartDate: "2026-12-01",
+        profileVersion: 1,
+        onboardingProfile: { workoutDays: 3 },
+      },
+    }),
+  );
+  await page.route("**/api/wearables**", (route) =>
+    route.fulfill({ json: { connections: [], snapshots: [], reminders: null } }),
+  );
+
+  await page.route("**/api/gamification", async (route) => {
+    const method = route.request().method();
+    if (method === "GET") {
+      await route.fulfill({ json: { progress: serverState } });
+      return;
+    }
+    const body = route.request().postDataJSON() as {
+      action?: string;
+      badgeId?: BandMemberBadgeId;
+      artStyle?: EmblemArtStyle;
+    };
+    if (body.action === "set_art_style" && body.artStyle) {
+      serverState = normalizeGamificationState({ ...serverState, preferredArtStyle: body.artStyle });
+      await route.fulfill({ json: { ok: true, progress: serverState } });
+      return;
+    }
+    if (body.action === "unlock_badge" && body.badgeId) {
+      const result = applyBadgeUnlock(serverState, body.badgeId);
+      serverState = result.progress;
+      await route.fulfill({ status: 201, json: { ok: true, ...result } });
+      return;
+    }
+    await route.fulfill({ status: 400, json: { error: "bad action" } });
+  });
+
+  // 1. Deep-link directly to /profile?tab=map -> opens dedicated Gamification Map tab immediately!
+  await page.goto("/profile?tab=map");
+  await expect(page.getByTestId("gamification-tab-map")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("gamification-map-view")).toBeVisible();
+  await expect(page.getByTestId("gamification-art-toggle-pixel")).toContainText("16-Bit Pixel Art");
+
+  // 2. Verify sequential Act I & Act II maps + 2.5D HD 16-bit pun venues + Act I -> Act II connector
+  await expect(page.getByTestId("gamification-map-act-1")).toBeVisible();
+  await expect(page.getByTestId("map-venue-name-act-1")).toHaveText("Rep Rocks Amphitheatre");
+  await expect(page.getByTestId("gamification-map-act-connector")).toBeVisible();
+  await expect(page.getByTestId("gamification-map-act-2")).toBeVisible();
+  await expect(page.getByTestId("map-venue-name-act-2")).toHaveText("The Houston Summit: Mothership Gym-nection");
+
+  // 3. Complete all 6 Act I stops directly on the Gamification Map -> unlocks 6-member Golden Statue over Rep Rocks 2.5D backdrop!
+  for (const member of GRATEFUL_TREAD_MEMBERS) {
+    await page.getByTestId(`map-unlock-${member.id}`).click();
+    const popup = page.getByTestId("gamification-unlock-popup");
+    await expect(popup).toBeVisible();
+    if (member.id === "brent-mind-land") {
+      await expect(popup).toContainText("REP ROCKS AMPHITHEATRE");
+      await expect(page.getByTestId("gamification-popup-title")).toContainText("Golden Stealie Stride Statue");
+      await expect(popup.getByTestId("venue-backdrop-rep-rocks-amphitheatre")).toHaveAttribute("data-unlocked", "true");
+      await expect(popup.locator('[data-testid="statue-members-grateful-tread"] [data-member]')).toHaveCount(6);
+    }
+    await page.getByTestId("gamification-popup-dismiss").click();
+  }
+
+  // Verify Act I finale now renders the unlocked 3D 6-member Golden Statue over the full 2.5D HD 16-bit Rep Rocks backdrop
+  const act1Finale = page.getByTestId("map-finale-act-1");
+  await expect(act1Finale.getByTestId("trophy-card-grateful-tread-statue")).toHaveAttribute("data-unlocked", "true");
+  await expect(act1Finale.getByTestId("venue-backdrop-rep-rocks-amphitheatre")).toHaveAttribute("data-unlocked", "true");
+  await expect(act1Finale.locator('[data-testid="statue-members-grateful-tread"] [data-member]')).toHaveCount(6);
+
+  // 4. Filter to Act II & complete all 6 Parliament-Funkercise stops -> unlocks 6-member Chrome Statue over Houston Summit backdrop!
+  await page.getByTestId("map-filter-act-2").click();
+  await expect(page.getByTestId("gamification-map-act-1")).toHaveCount(0);
+  await expect(page.getByTestId("gamification-map-act-2")).toBeVisible();
+
+  for (const member of PARLIAMENT_FUNKERCISE_MEMBERS) {
+    await page.getByTestId(`map-unlock-${member.id}`).click();
+    const popup = page.getByTestId("gamification-unlock-popup");
+    await expect(popup).toBeVisible();
+    if (member.id === "flex-wesley") {
+      await expect(popup).toContainText("THE HOUSTON SUMMIT: MOTHERSHIP GYM-NECTION");
+      await expect(page.getByTestId("gamification-popup-title")).toContainText("Chrome Mothership Statue");
+      await expect(popup.getByTestId("venue-backdrop-houston-summit-mothership-gymnection")).toHaveAttribute(
+        "data-unlocked",
+        "true",
+      );
+      await expect(popup.locator('[data-testid="statue-members-parliament-funkercise"] [data-member]')).toHaveCount(6);
+    }
+    await page.getByTestId("gamification-popup-dismiss").click();
+  }
+
+  const act2Finale = page.getByTestId("map-finale-act-2");
+  await expect(act2Finale.getByTestId("trophy-card-parliament-funkercise-statue")).toHaveAttribute("data-unlocked", "true");
+  await expect(act2Finale.getByTestId("venue-backdrop-houston-summit-mothership-gymnection")).toHaveAttribute(
+    "data-unlocked",
+    "true",
+  );
+  await expect(act2Finale.locator('[data-testid="statue-members-parliament-funkercise"] [data-member]')).toHaveCount(6);
+
+  // 5. Verify zero horizontal overflow on 375px mobile viewport
+  await page.setViewportSize({ width: 375, height: 812 });
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+});
