@@ -1193,6 +1193,23 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .custom-habit-rename-form input { flex: 1 1 140px; min-width: 0; padding: 5px 9px; border: 1px solid var(--green); border-radius: 8px; background: #fff; color: var(--ink); font: inherit; font-size: 12.5px; }
 .custom-habit-save-btn { border: 1px solid var(--green); background: var(--green); color: #fff; border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
 .custom-habit-cancel-btn { border: 1px solid #d5cab9; background: #faf6ef; color: var(--ink); border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+
+/* Community Location Selector (GPS + Manual City/State/ZIP) in Event Calendar */
+.community-selector-box { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px; background: #fbf8f1; border: 1px solid #e3d9c8; min-width: 0; }
+.community-selector-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.community-active-wrap { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.community-active-badge { font-size: 11.5px; font-weight: 700; color: var(--muted); background: #efe8da; padding: 3px 9px; border-radius: 999px; }
+.community-active-badge.is-set { color: var(--green); background: #e8f3e6; }
+.community-clear-btn { border: 1px solid #d9cbb8; background: #fff; color: var(--ink); border-radius: 999px; padding: 2px 8px; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
+.community-clear-btn:hover { border-color: var(--terracotta); color: #7f2d24; }
+.community-selector-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.community-manual-form { display: flex; align-items: center; gap: 8px; flex: 1 1 240px; min-width: 0; flex-wrap: wrap; }
+.community-manual-form input { flex: 1 1 170px; min-width: 0; padding: 8px 11px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--ink); font: inherit; font-size: 12.5px; }
+.community-gps-btn { border: 1px solid var(--green); background: #eef5ec; color: var(--green); border-radius: 999px; padding: 8px 13px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.community-gps-btn:hover { background: var(--green); color: #fff; }
+.community-gps-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+.community-selector-error { margin: 0; font-size: 12px; font-weight: 600; color: #8c2f27; background: #fdf3f1; border: 1px solid #e9c6be; border-radius: 10px; padding: 7px 10px; }
+.event-community-tag { font-size: 10.5px; font-weight: 700; color: var(--green); background: #eaf3e8; padding: 3px 8px; border-radius: 999px; }
 .custom-habits-title-group { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .custom-habits-counter { font-size: 11px; font-weight: 700; color: var(--green); background: #eaf3e8; padding: 2px 8px; border-radius: 999px; }
 .custom-habits-sync-link { font-size: 12px; font-weight: 600; color: var(--green); text-decoration: underline; text-underline-offset: 2px; }

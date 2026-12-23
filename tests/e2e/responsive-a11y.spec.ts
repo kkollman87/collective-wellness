@@ -115,7 +115,8 @@ test("keyboard focus rings, ARIA landmarks, and Collective Wellness brand tokens
 
   await page.goto("/community");
   await expect(page.getByRole("group", { name: "Date range presets" })).toBeVisible();
-  await expect(page.getByRole("group", { name: "Filter by neighborhood" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Select community location" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Filter by neighborhood" })).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Filter by category" })).toBeVisible();
   const firstEventCard = page.getByTestId("event-card-cw-evt-sunrise-river-yoga");
   await expect(firstEventCard.getByRole("group", { name: /RSVP options for/ })).toBeVisible();

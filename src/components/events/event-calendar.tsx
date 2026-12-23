@@ -6,10 +6,15 @@ import {
   buildCuratedCommunityEvents,
   EVENT_CATEGORIES,
   filterCommunityEvents,
+  loadLocalCommunityLocation,
   loadLocalEventRsvps,
-  NEIGHBORHOOD_TAGS,
+  normalizeCommunityLocation,
+  resolveCommunityLocation,
+  reverseGeocodeCoordinates,
+  saveLocalCommunityLocation,
   saveLocalEventRsvps,
   type CommunityEvent,
+  type CommunityLocation,
   type RsvpStatus,
 } from "../../lib/events";
 import { addDaysToDateKey, getZonedDateKey } from "../../lib/habits";
@@ -17,10 +22,14 @@ import { addDaysToDateKey, getZonedDateKey } from "../../lib/habits";
 type EventsApiResponse = {
   events?: CommunityEvent[];
   rsvps?: Record<string, RsvpStatus>;
+  communityLocation?: CommunityLocation | null;
   anchorDateKey?: string;
+  error?: string;
 };
 
 type RsvpFilterMode = "all" | "going" | "interested" | "saved";
+
+export const COMMUNITY_LOCATION_UPDATED_EVENT = "collective-wellness:community-location-updated";
 
 function localTodayKey(): string {
   try {
@@ -31,6 +40,14 @@ function localTodayKey(): string {
   }
 }
 
+function browserTimezone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+}
+
 export default function EventCalendar() {
   const { user, ready } = useAuth();
   const userScope = user?.id ?? user?.email ?? null;
@@ -38,7 +55,10 @@ export default function EventCalendar() {
   const [startDate, setStartDate] = useState<string>(() => localTodayKey());
   const [endDate, setEndDate] = useState<string>(() => addDaysToDateKey(localTodayKey(), 30));
   const [category, setCategory] = useState<string>("All");
-  const [neighborhood, setNeighborhood] = useState<string>("All");
+  const [communityLocation, setCommunityLocation] = useState<CommunityLocation | null>(null);
+  const [draftCommunity, setDraftCommunity] = useState<string>("");
+  const [locatingGps, setLocatingGps] = useState<boolean>(false);
+  const [communityError, setCommunityError] = useState<string>("");
   const [rsvpFilter, setRsvpFilter] = useState<RsvpFilterMode>("all");
   const [catalog, setCatalog] = useState<CommunityEvent[]>(() => buildCuratedCommunityEvents(localTodayKey()));
   const [rsvps, setRsvps] = useState<Record<string, RsvpStatus>>({});
@@ -47,8 +67,10 @@ export default function EventCalendar() {
 
   const mountedRef = useRef(true);
   const userToggledRef = useRef(false);
+  const userChangedCommunityRef = useRef(false);
   const rsvpsRef = useRef<Record<string, RsvpStatus>>(rsvps);
   const pendingIdsRef = useRef<Set<string>>(new Set());
+  const locationInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -57,25 +79,58 @@ export default function EventCalendar() {
     };
   }, []);
 
+  const broadcastCommunity = useCallback((loc: CommunityLocation | null) => {
+    try {
+      window.dispatchEvent(new CustomEvent<CommunityLocation | null>(COMMUNITY_LOCATION_UPDATED_EVENT, { detail: loc }));
+    } catch {
+      /* ignore non-browser event errors */
+    }
+  }, []);
+
   useEffect(() => {
     if (!ready) return;
     const controller = new AbortController();
     userToggledRef.current = false;
+    userChangedCommunityRef.current = false;
 
     async function hydrate() {
       const localRsvps = loadLocalEventRsvps(localStorage, userScope);
+      const localCommunity = loadLocalCommunityLocation(localStorage, userScope);
+
+      if (localCommunity && !userChangedCommunityRef.current) {
+        setCommunityLocation(localCommunity);
+        setDraftCommunity(localCommunity.label);
+        setCatalog(buildCuratedCommunityEvents(anchorDate, localCommunity));
+      }
+
       try {
-        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-        const response = await fetch(`/api/events?timezone=${encodeURIComponent(tz)}`, {
+        const tz = browserTimezone();
+        const params = new URLSearchParams({ timezone: tz });
+        if (!userScope && localCommunity?.label) {
+          params.set("community", localCommunity.label);
+        }
+        const response = await fetch(`/api/events?${params.toString()}`, {
           credentials: "same-origin",
           cache: "no-store",
           signal: controller.signal,
         });
         if (response.ok) {
-          const data = await response.json() as EventsApiResponse;
+          const data = (await response.json()) as EventsApiResponse;
           if (!controller.signal.aborted) {
-            if (Array.isArray(data.events) && data.events.length > 0) {
-              setCatalog(data.events);
+            if (!userChangedCommunityRef.current) {
+              const serverCommunity = normalizeCommunityLocation(data.communityLocation);
+              const resolvedCommunity = serverCommunity ?? localCommunity;
+              if (resolvedCommunity) {
+                saveLocalCommunityLocation(resolvedCommunity, localStorage, userScope);
+                setCommunityLocation(resolvedCommunity);
+                setDraftCommunity(resolvedCommunity.label);
+                broadcastCommunity(resolvedCommunity);
+              }
+              if (Array.isArray(data.events) && data.events.length > 0) {
+                setCatalog(data.events);
+              } else {
+                setCatalog(buildCuratedCommunityEvents(anchorDate, resolvedCommunity));
+              }
             }
             if (!userToggledRef.current) {
               const merged = saveLocalEventRsvps(
@@ -103,7 +158,172 @@ export default function EventCalendar() {
     return () => {
       controller.abort();
     };
-  }, [ready, userScope]);
+  }, [anchorDate, broadcastCommunity, ready, userScope]);
+
+  const applyResolvedCommunity = useCallback(
+    async (
+      optimistic: CommunityLocation,
+      payload: { query?: string; latitude?: number; longitude?: number },
+    ) => {
+      userChangedCommunityRef.current = true;
+      setCommunityError("");
+      setStatusWarning(false);
+
+      const savedLocal = saveLocalCommunityLocation(optimistic, localStorage, userScope) ?? optimistic;
+      setCommunityLocation(savedLocal);
+      setDraftCommunity(savedLocal.label);
+      setCatalog(buildCuratedCommunityEvents(anchorDate, savedLocal));
+      broadcastCommunity(savedLocal);
+      setStatusMessage(
+        savedLocal.source === "gps"
+          ? `Showing community events near ${savedLocal.label} (GPS).`
+          : `Showing community events for ${savedLocal.label}.`,
+      );
+
+      const tz = browserTimezone();
+      try {
+        if (userScope) {
+          const response = await fetch("/api/events", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "set_community",
+              timezone: tz,
+              ...payload,
+            }),
+          });
+          if (!response.ok) {
+            if (mountedRef.current) {
+              setStatusWarning(true);
+              setStatusMessage(`Applied ${savedLocal.label} locally. Cloud sync failed — try again.`);
+            }
+            return;
+          }
+          const data = (await response.json()) as EventsApiResponse;
+          if (!mountedRef.current) return;
+          const serverLoc = normalizeCommunityLocation(data.communityLocation) ?? savedLocal;
+          saveLocalCommunityLocation(serverLoc, localStorage, userScope);
+          setCommunityLocation(serverLoc);
+          setDraftCommunity(serverLoc.label);
+          broadcastCommunity(serverLoc);
+          if (Array.isArray(data.events) && data.events.length > 0) {
+            setCatalog(data.events);
+          } else {
+            setCatalog(buildCuratedCommunityEvents(anchorDate, serverLoc));
+          }
+          setStatusMessage(
+            serverLoc.source === "gps"
+              ? `Community updated to ${serverLoc.label} via GPS and synced.`
+              : `Community updated to ${serverLoc.label} and synced.`,
+          );
+        } else if (payload.latitude !== undefined && payload.longitude !== undefined) {
+          const response = await fetch(
+            `/api/events?lat=${encodeURIComponent(String(payload.latitude))}&lng=${encodeURIComponent(String(payload.longitude))}&timezone=${encodeURIComponent(tz)}`,
+            { cache: "no-store" },
+          );
+          if (response.ok && mountedRef.current) {
+            const data = (await response.json()) as EventsApiResponse;
+            const serverLoc = normalizeCommunityLocation(data.communityLocation) ?? savedLocal;
+            saveLocalCommunityLocation(serverLoc, localStorage, userScope);
+            setCommunityLocation(serverLoc);
+            setDraftCommunity(serverLoc.label);
+            broadcastCommunity(serverLoc);
+            if (Array.isArray(data.events) && data.events.length > 0) {
+              setCatalog(data.events);
+            }
+          }
+        }
+      } catch {
+        if (mountedRef.current) {
+          setStatusWarning(true);
+          setStatusMessage(`Applied ${savedLocal.label} on this device. Cloud sync unavailable.`);
+        }
+      }
+    },
+    [anchorDate, broadcastCommunity, userScope],
+  );
+
+  function handleApplyManualCommunity(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const cleaned = draftCommunity.trim();
+    if (!cleaned) {
+      setCommunityError("Enter a city, state, or ZIP code to set your community.");
+      return;
+    }
+    const resolved = resolveCommunityLocation(cleaned, "manual");
+    if (!resolved) {
+      setCommunityError("Could not recognize that location. Try a city, state, or 5-digit ZIP code.");
+      return;
+    }
+    void applyResolvedCommunity(resolved, { query: cleaned });
+  }
+
+  function handleUseCurrentGps() {
+    setCommunityError("");
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setCommunityError("Browser geolocation is unavailable here. Enter a city, state, or ZIP code instead.");
+      locationInputRef.current?.focus();
+      return;
+    }
+
+    setLocatingGps(true);
+    setStatusWarning(false);
+    setStatusMessage("Detecting your current GPS location…");
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        if (!mountedRef.current) return;
+        setLocatingGps(false);
+        const { latitude, longitude } = position.coords;
+        const resolved = reverseGeocodeCoordinates(latitude, longitude);
+        if (!resolved) {
+          setCommunityError("Unable to resolve those GPS coordinates. Enter a city, state, or ZIP code instead.");
+          locationInputRef.current?.focus();
+          return;
+        }
+        void applyResolvedCommunity(resolved, { latitude, longitude });
+      },
+      (geoError) => {
+        if (!mountedRef.current) return;
+        setLocatingGps(false);
+        const denied = geoError?.code === 1;
+        setCommunityError(
+          denied
+            ? "Location permission was denied. Enter a city, state, or ZIP code instead."
+            : "Unable to read your current GPS location. Enter a city, state, or ZIP code instead.",
+        );
+        setStatusMessage("");
+        locationInputRef.current?.focus();
+      },
+      { enableHighAccuracy: false, timeout: 10_000, maximumAge: 300_000 },
+    );
+  }
+
+  async function handleClearCommunity() {
+    userChangedCommunityRef.current = true;
+    setCommunityError("");
+    setStatusWarning(false);
+    setCommunityLocation(null);
+    setDraftCommunity("");
+    saveLocalCommunityLocation(null, localStorage, userScope);
+    setCatalog(buildCuratedCommunityEvents(anchorDate, null));
+    broadcastCommunity(null);
+    setStatusMessage("Community filter reset to default local events.");
+
+    if (userScope) {
+      try {
+        await fetch("/api/events", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "clear_community", timezone: browserTimezone() }),
+        });
+      } catch {
+        /* local reset already applied */
+      }
+    }
+  }
 
   const filteredEvents = useMemo(
     () =>
@@ -111,11 +331,10 @@ export default function EventCalendar() {
         startDate,
         endDate,
         category,
-        neighborhood,
         rsvpFilter,
         rsvps,
       }),
-    [catalog, category, endDate, neighborhood, rsvpFilter, rsvps, startDate],
+    [catalog, category, endDate, rsvpFilter, rsvps, startDate],
   );
 
   const updateRsvp = useCallback(
@@ -165,7 +384,7 @@ export default function EventCalendar() {
           }
           return;
         }
-        const data = await response.json() as { rsvps?: Record<string, RsvpStatus> };
+        const data = (await response.json()) as { rsvps?: Record<string, RsvpStatus> };
         if (!mountedRef.current) return;
         if (data.rsvps) {
           const synced = saveLocalEventRsvps(data.rsvps, localStorage, userScope);
@@ -199,7 +418,7 @@ export default function EventCalendar() {
       <div className="results-heading">
         <div>
           <p className="eyebrow">COMMUNITY EVENT CALENDAR</p>
-          <h2>Filter by date range, neighborhood, and interest</h2>
+          <h2>Filter by community, date range, and category</h2>
         </div>
         <div className="frequency-options" role="group" aria-label="Date range presets">
           <button
@@ -269,29 +488,79 @@ export default function EventCalendar() {
       </div>
 
       <div className="event-tag-rows">
-        <div>
-          <span className="eyebrow">NEIGHBORHOODS</span>
-          <div className="category-pills" role="group" aria-label="Filter by neighborhood">
+        {/* Community Selector (replaces Neighborhoods filter): GPS geolocation + manual city, state, or ZIP */}
+        <div
+          className="community-selector-box"
+          role="group"
+          aria-label="Select community location"
+          data-testid="community-selector"
+        >
+          <div className="community-selector-head">
+            <span className="eyebrow">COMMUNITY</span>
+            <div className="community-active-wrap">
+              <span
+                className={communityLocation ? "community-active-badge is-set" : "community-active-badge"}
+                data-testid="active-community-badge"
+              >
+                {communityLocation
+                  ? `${communityLocation.label}${communityLocation.source === "gps" ? " (GPS)" : ""}`
+                  : "Local Community (Default)"}
+              </span>
+              {communityLocation && (
+                <button
+                  type="button"
+                  className="community-clear-btn"
+                  data-testid="community-clear-btn"
+                  onClick={() => void handleClearCommunity()}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="community-selector-controls">
+            <form className="community-manual-form" onSubmit={handleApplyManualCommunity}>
+              <input
+                ref={locationInputRef}
+                type="text"
+                maxLength={90}
+                aria-label="Community city, state, or ZIP"
+                data-testid="community-location-input"
+                placeholder="City, state, or ZIP (e.g. Denver, CO or 78701)"
+                value={draftCommunity}
+                onChange={(event) => {
+                  setDraftCommunity(event.target.value);
+                  if (communityError) setCommunityError("");
+                }}
+              />
+              <button
+                type="submit"
+                className="secondary-button"
+                data-testid="community-apply-btn"
+                disabled={locatingGps}
+              >
+                Set community
+              </button>
+            </form>
+
             <button
               type="button"
-              aria-pressed={neighborhood === "All"}
-              className={neighborhood === "All" ? "category-pill selected" : "category-pill"}
-              onClick={() => setNeighborhood("All")}
+              className="community-gps-btn"
+              data-testid="community-gps-btn"
+              aria-label="Use my current GPS location"
+              disabled={locatingGps}
+              onClick={handleUseCurrentGps}
             >
-              All neighborhoods
+              {locatingGps ? "Locating…" : "◎ Use current GPS"}
             </button>
-            {NEIGHBORHOOD_TAGS.map((hood) => (
-              <button
-                key={hood}
-                type="button"
-                aria-pressed={neighborhood === hood}
-                className={neighborhood === hood ? "category-pill selected" : "category-pill"}
-                onClick={() => setNeighborhood(hood)}
-              >
-                {hood}
-              </button>
-            ))}
           </div>
+
+          {communityError && (
+            <p role="alert" className="community-selector-error" data-testid="community-gps-error">
+              {communityError}
+            </p>
+          )}
         </div>
 
         <div>
@@ -326,8 +595,9 @@ export default function EventCalendar() {
         </p>
       )}
 
-      <p className="group-hint event-results-summary" aria-live="polite">
+      <p className="group-hint event-results-summary" data-testid="event-results-summary" aria-live="polite">
         Showing {filteredEvents.length} {filteredEvents.length === 1 ? "event" : "events"}
+        {communityLocation ? ` in ${communityLocation.label}` : ""}
       </p>
 
       {filteredEvents.length > 0 ? (
@@ -342,7 +612,9 @@ export default function EventCalendar() {
             >
               <div className="event-tag-strip">
                 <span className="gathering-category">{event.category}</span>
-                <span className="event-neighborhood-tag">{event.neighborhood}</span>
+                <span className="event-community-tag" data-testid="event-community-tag">
+                  {event.community}
+                </span>
               </div>
               <h3 id={`event-title-${event.id}`}>{event.title}</h3>
               <p>
@@ -377,7 +649,7 @@ export default function EventCalendar() {
         <div className="community-empty" data-testid="community-events-empty">
           <span aria-hidden="true">✳</span>
           <h3>No events match these filters</h3>
-          <p>Widen your date range or clear the neighborhood, category, or RSVP filters above.</p>
+          <p>Widen your date range or adjust your community, category, or RSVP filters above.</p>
         </div>
       )}
     </section>

@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getLocalCalendarDate } from "../../lib-date";
 import { COMMUNITY_CATEGORIES } from "../../lib/mindfulness";
-import EventCalendar from "../../components/events/event-calendar";
+import EventCalendar, { COMMUNITY_LOCATION_UPDATED_EVENT } from "../../components/events/event-calendar";
+import type { CommunityLocation } from "../../lib/events";
 
 const categories = COMMUNITY_CATEGORIES;
 const commonPromoters = ["Live Nation", "AEG Presents", "The Bowery Presents", "Goldenvoice", "Another Planet Entertainment"];
@@ -60,6 +61,20 @@ export default function CommunityDiscovery() {
     });
     return () => { active = false; };
   }, [refresh]);
+
+  useEffect(() => {
+    const onCommunityUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<CommunityLocation | null>).detail;
+      const nextLabel = detail?.label ?? "";
+      setLocation(nextLabel);
+      setDraftLocation(nextLabel);
+      if (nextLabel) {
+        localStorage.setItem(LOCATION_KEY, nextLabel);
+      }
+    };
+    window.addEventListener(COMMUNITY_LOCATION_UPDATED_EVENT, onCommunityUpdated);
+    return () => window.removeEventListener(COMMUNITY_LOCATION_UPDATED_EVENT, onCommunityUpdated);
+  }, []);
 
   useEffect(() => {
     if (!location) return;
