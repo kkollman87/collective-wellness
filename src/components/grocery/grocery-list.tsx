@@ -129,6 +129,23 @@ export default function GroceryList({
     [userScope],
   );
 
+  // Listen for ingredients pushed from the Dynamic LLM Recipe Advisor.
+  useEffect(() => {
+    function onAdvisorIngredients(event: Event) {
+      const detail = (event as CustomEvent<{ ingredients?: string[] }>).detail;
+      if (!Array.isArray(detail?.ingredients) || detail.ingredients.length === 0) return;
+      userEditedRef.current = true;
+      const incoming = detail.ingredients.map((item) => item.trim()).filter(Boolean);
+      const nextExtras = Array.from(new Set([...stateRef.current.extraItems, ...incoming]));
+      setExtraItems(nextExtras);
+      persistGroceryState(stateRef.current.checkedIds, nextExtras, stateRef.current.daysCount);
+    }
+    window.addEventListener("collective-wellness:advisor-recipe-ingredients", onAdvisorIngredients);
+    return () => {
+      window.removeEventListener("collective-wellness:advisor-recipe-ingredients", onAdvisorIngredients);
+    };
+  }, [persistGroceryState]);
+
   const compiled = useMemo(() => {
     const multiDay = buildMultiDayMealPlan(config, daysCount);
     const baseIngredients: RawGroceryIngredient[] = multiDay.days.flatMap((day) =>

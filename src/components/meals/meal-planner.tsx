@@ -51,6 +51,7 @@ import {
 } from "../../lib/time-format";
 import { useTimeFormat } from "../../lib/use-time-format";
 import GroceryList from "../grocery/grocery-list";
+import RecipeAdvisor from "./RecipeAdvisor";
 
 type MealsApiResponse = {
   config?: MealPlanConfig;
@@ -1261,6 +1262,12 @@ export default function MealPlanner() {
             })}
           </div>
         </section>
+
+        <RecipeAdvisor
+          config={config}
+          timeFormat={timeFormat}
+          userScope={userScope}
+        />
 
         <GroceryList
           config={config}

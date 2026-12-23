@@ -1133,3 +1133,36 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .coach-decrypted-grid { grid-template-columns: 1fr; }
   .coach-bubble.role-user, .coach-bubble.role-assistant { max-width: 100%; }
 }
+
+/* Dynamic LLM Nutrition & Recipe Advisor */
+.recipe-advisor-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.recipe-advisor-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.recipe-advisor-head h2 { margin: 2px 0 4px; }
+.recipe-advisor-constraints { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.recipe-advisor-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.recipe-advisor-form { display: grid; grid-template-columns: minmax(0, 1fr) 185px 135px auto; gap: 8px; align-items: center; min-width: 0; }
+.recipe-advisor-input, .recipe-advisor-select { width: 100%; min-width: 0; padding: 9px 11px; border-radius: 10px; border: 1px solid #d9d0c1; background: #fff; color: var(--ink); font: inherit; font-size: 13px; box-sizing: border-box; }
+.recipe-advisor-results { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.recipe-advisor-summary-bar { padding: 11px 14px; border-radius: 12px; background: #f2f7f1; border: 1px solid #d2e2cf; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.recipe-advisor-note { margin: 0; font-size: 12.5px; color: #26402a; line-height: 1.45; flex: 1 1 280px; }
+.recipe-advisor-totals { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 12px; color: var(--ink); white-space: nowrap; }
+.recipe-advisor-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.advisor-recipe-card { padding: 14px 15px; border-radius: 15px; background: #fff; border: 1px solid #e5dccb; display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+.advisor-recipe-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.advisor-recipe-head h3 { margin: 4px 0 0; font-size: 15px; color: var(--ink); line-height: 1.3; }
+.advisor-recipe-summary, .advisor-recipe-fasting { margin: 0; font-size: 12.5px; color: #4a4146; line-height: 1.45; }
+.advisor-recipe-macros { display: flex; flex-wrap: wrap; gap: 8px; padding: 7px 10px; border-radius: 10px; background: #fbf8f1; border: 1px solid #eae0cf; font-size: 12px; color: var(--ink); }
+.advisor-recipe-store { display: flex; flex-direction: column; gap: 4px; }
+.advisor-recipe-store small { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+.advisor-ingredient-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink); }
+.advisor-ingredient-list li { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; border-bottom: 1px dotted #ebe2d3; padding-bottom: 3px; }
+.advisor-ingredient-list small { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+.advisor-steps-details { font-size: 12px; color: var(--muted); }
+.advisor-steps-details summary { cursor: pointer; font-weight: 600; color: var(--green); }
+.advisor-steps-list { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: #463e43; line-height: 1.45; }
+.advisor-recipe-actions { margin-top: auto; padding-top: 4px; }
+@media (max-width: 960px) {
+  .recipe-advisor-grid { grid-template-columns: 1fr; }
+  .recipe-advisor-form { grid-template-columns: 1fr; }
+  .recipe-advisor-totals { align-items: flex-start; }
+}
